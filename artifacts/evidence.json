@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "runId": "pass-4",
+  "captures": [
+    {
+      "mode": "desktop",
+      "state": "title",
+      "report": "artifacts/pass-4/desktop-title.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "active-braking",
+      "report": "artifacts/pass-4/desktop-active-braking.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "event-climax",
+      "report": "artifacts/pass-4/desktop-event-climax.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "edge-butterfly",
+      "report": "artifacts/pass-4/desktop-edge-butterfly.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "miracle-clear",
+      "report": "artifacts/pass-4/desktop-miracle-clear.json"
+    },
+    {
+      "mode": "desktop",
+      "state": "result-screen",
+      "report": "artifacts/pass-4/desktop-result-screen.json"
+    },
+    {
+      "mode": "mobile",
+      "state": "title",
+      "report": "artifacts/pass-4/mobile-title.json"
+    },
+    {
+      "mode": "mobile",
+      "state": "active-braking",
+      "report": "artifacts/pass-4/mobile-active-braking.json"
+    },
+    {
+      "mode": "mobile",
+      "state": "encyclopedia",
+      "report": "artifacts/pass-4/mobile-encyclopedia.json"
+    }
+  ],
+  "artifacts": [
+    "public/assets/textures/canyon_rock.jpg",
+    "public/assets/textures/desert_ground.jpg",
+    "public/assets/textures/canyon_horizon.jpg"
+  ]
+}
