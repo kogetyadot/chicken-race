@@ -1,3 +1,4 @@
+import { getSecretMesaProgress } from '../data/eventsCatalog';
 import type { EventDefinition, RunTelemetry, SaveData } from '../types';
 
 export const SAVE_STORAGE_KEY = 'chicken_race_cliff_save_v1';
@@ -120,7 +121,14 @@ export class SaveManager {
   public recordOutcome(
     event: EventDefinition,
     telemetry: RunTelemetry
-  ): { isNewDiscovery: boolean; isBestRecord: boolean; save: SaveData } {
+  ): {
+    isNewDiscovery: boolean;
+    isBestRecord: boolean;
+    justUnlockedSecretMesa: boolean;
+    save: SaveData;
+  } {
+    const wasMesaUnlocked = getSecretMesaProgress(this.data.discoveredIds).unlocked;
+
     this.data.totalRuns += 1;
     this.data.eventCounts[event.id] = (this.data.eventCounts[event.id] ?? 0) + 1;
 
@@ -154,11 +162,15 @@ export class SaveManager {
       }
     }
 
+    const nowMesaUnlocked = getSecretMesaProgress(this.data.discoveredIds).unlocked;
+    const justUnlockedSecretMesa = !wasMesaUnlocked && nowMesaUnlocked && !event.isTrueClear;
+
     this.save();
 
     return {
       isNewDiscovery,
       isBestRecord,
+      justUnlockedSecretMesa,
       save: this.getSave(),
     };
   }
@@ -185,6 +197,16 @@ export class SaveManager {
 
   public getDiscoveredCount(): number {
     return this.data.discoveredIds.length;
+  }
+
+  public seedDiscoveredIds(ids: string[]): SaveData {
+    const merged = new Set([...this.data.discoveredIds, ...ids]);
+    this.data.discoveredIds = Array.from(merged).sort();
+    for (const id of ids) {
+      this.data.eventCounts[id] = Math.max(1, this.data.eventCounts[id] ?? 0);
+    }
+    this.save();
+    return this.getSave();
   }
 
   public resetSave(): SaveData {

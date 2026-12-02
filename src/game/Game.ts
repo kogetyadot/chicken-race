@@ -7,6 +7,7 @@ import {
   EVENTS_BY_ID,
   EVENTS_CATALOG,
   TOTAL_EVENTS_COUNT,
+  getSecretMesaProgress,
   resolveStoppedEvent,
 } from '../data/eventsCatalog';
 import { HeroCar } from '../entities/HeroCar';
@@ -38,6 +39,7 @@ declare global {
       hideDebugUi: (hidden: boolean) => void;
       setState: (state: string) => Promise<{ state: string }>;
       previewEvent: (eventId: string, advanceSec?: number) => Promise<void>;
+      seedDiscoveredIds: (ids: string[]) => void;
       auditLiveEventContinuity: (
         eventId: string,
         brakeTriggerZ?: number
@@ -58,6 +60,7 @@ declare global {
       phase: GamePhase;
       lastEventId: string | null;
       discoveredCount: number;
+      secretMesaUnlocked: boolean;
       vehicle: VehicleStateSnapshot;
       renderer: {
         calls: number;
@@ -505,11 +508,12 @@ export class Game {
           this.telemetry.remainingM = 0;
           this.telemetry.exitCliffSpeedKmh = snap.speedKmh;
 
-          if (this.telemetry.brakePressCount === 0) {
-            // SECRET TRUE CLEAR: NEVER TOUCHED BRAKE ALL RUN!
+          const mesaProgress = getSecretMesaProgress(this.saveManager.getDiscoveredSet());
+          if (this.telemetry.brakePressCount === 0 && mesaProgress.unlocked) {
+            // SECRET TRUE CLEAR: Valley landing pad completed via 4-zone + 7-fall exploration AND never touched brake!
             this.triggerActiveEvent(EVENTS_BY_ID['E36'], true);
           } else {
-            // Braked at least once, skidded over 100m cliff edge!
+            // Either braked too late OR secret valley construction is not completed yet -> plunge into chasm!
             this.physics.launchLateBrakeOvershoot(snap.speedMs);
             this.triggerActiveEvent(EVENTS_BY_ID['E35'], false);
           }
@@ -646,8 +650,8 @@ export class Game {
     }
 
     const outcome = this.saveManager.recordOutcome(eventDef, this.telemetry);
-    if (eventDef.isTrueClear) {
-      this.sound.playCue('true_clear_fanfare', 1.0, 1.0);
+    if (eventDef.isTrueClear || outcome.justUnlockedSecretMesa) {
+      this.sound.playCue('true_clear_fanfare', 1.0, outcome.justUnlockedSecretMesa ? 0.85 : 1.0);
     } else if (outcome.isNewDiscovery) {
       this.sound.playCue('new_discovery_fanfare', 1.0, 0.9);
     } else {
@@ -663,6 +667,7 @@ export class Game {
       telemetry: { ...this.telemetry },
       discoveredCount: outcome.save.discoveredIds.length,
       totalEvents: TOTAL_EVENTS_COUNT,
+      justUnlockedSecretMesa: outcome.justUnlockedSecretMesa,
     };
 
     this.ui.showResult(summary);
@@ -670,10 +675,12 @@ export class Game {
 
   private publishDiagnostics(): void {
     const info = this.renderer.info;
+    const mesaProgress = getSecretMesaProgress(this.saveManager.getDiscoveredSet());
     window.__THREE_GAME_DIAGNOSTICS__ = {
       phase: this.phase,
       lastEventId: this.lastEventId,
       discoveredCount: this.saveManager.getDiscoveredCount(),
+      secretMesaUnlocked: mesaProgress.unlocked,
       vehicle: this.physics.getVehicleStateSnapshot(),
       renderer: {
         calls: info.render.calls,
@@ -746,10 +753,27 @@ export class Game {
       },
       hideDebugUi: (_hidden: boolean) => {},
       previewEvent: setupEventPreview,
+      seedDiscoveredIds: (ids: string[]) => {
+        this.saveManager.seedDiscoveredIds(ids);
+        this.ui.refreshFromSave();
+        this.publishDiagnostics();
+      },
       auditLiveEventContinuity: async (eventId: string, brakeTriggerZ?: number) => {
         await this.textures.whenReady();
         const ev = EVENTS_BY_ID[eventId];
         if (!ev) throw new Error(`Unknown eventId: ${eventId}`);
+
+        if (eventId === 'E36') {
+          this.saveManager.seedDiscoveredIds([
+            'E01',
+            'E04',
+            'E08',
+            'E11',
+            'E16',
+            'E18',
+            'E23',
+          ]);
+        }
 
         this.startRun(true);
         const holdAtStart = eventId === 'E33';

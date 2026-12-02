@@ -182,4 +182,5 @@ export interface ResultSummary {
   telemetry: RunTelemetry;
   discoveredCount: number;
   totalEvents: number;
+  justUnlockedSecretMesa?: boolean;
 }

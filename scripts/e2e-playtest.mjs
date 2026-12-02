@@ -85,7 +85,7 @@ async function main() {
     assert(firstResult.lastEventId && firstResult.lastEventId !== 'E36', 'Expected a fall event id');
     assert(firstResult.discoveredCount === 1, 'Expected 1 discovered event');
 
-    // Instant retry via Space key -> NO BRAKE FULL THROTTLE -> TRUE CLEAR E36!
+    // 1B. Early No-Brake BEFORE exploring 4 zones + 7 falls MUST fall (E35), NOT True Clear (E36)!
     await page.keyboard.press('Space');
     await page.waitForFunction(
       () => {
@@ -95,7 +95,46 @@ async function main() {
       undefined,
       { timeout: 20000, polling: 60 }
     );
-    console.log('  -> Running Full-Throttle No-Brake test for Secret True Clear (E36)...');
+    console.log('  -> Verifying Early No-Brake BEFORE exploration falls into chasm (E35)...');
+    await page.waitForFunction(
+      () => {
+        const d = window.__THREE_GAME_DIAGNOSTICS__;
+        return d && d.phase === 'result';
+      },
+      undefined,
+      { timeout: 45000, polling: 100 }
+    );
+    const earlyNoBrakeResult = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+    console.log(
+      `  -> Early No-Brake Result: Event=${earlyNoBrakeResult.lastEventId}, secretMesaUnlocked=${earlyNoBrakeResult.secretMesaUnlocked}`
+    );
+    assert(
+      earlyNoBrakeResult.lastEventId === 'E35' && !earlyNoBrakeResult.secretMesaUnlocked,
+      `Expected early no-brake to trigger E35 (not E36!), got ${JSON.stringify(earlyNoBrakeResult)}`
+    );
+
+    // 1C. Complete 4 zones + 7 falls exploration -> Secret Valley Construction finishes -> No-Brake achieves E36!
+    await page.evaluate(() => {
+      window.__THREE_GAME_TEST_HOOKS__.seedDiscoveredIds([
+        'E01',
+        'E04',
+        'E08',
+        'E11',
+        'E16',
+        'E18',
+        'E23',
+      ]);
+    });
+    await page.keyboard.press('Space');
+    await page.waitForFunction(
+      () => {
+        const d = window.__THREE_GAME_DIAGNOSTICS__;
+        return d && d.phase === 'driving';
+      },
+      undefined,
+      { timeout: 20000, polling: 60 }
+    );
+    console.log('  -> Running Full-Throttle No-Brake AFTER 4-zone + 7-fall exploration for True Clear (E36)...');
     await page.waitForFunction(
       () => {
         const d = window.__THREE_GAME_DIAGNOSTICS__;
@@ -105,9 +144,10 @@ async function main() {
       { timeout: 45000, polling: 100 }
     );
     const clearResult = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
-    console.log(`  -> Full-Throttle Result: Event=${clearResult.lastEventId}, Discovered=${clearResult.discoveredCount}`);
+    console.log(
+      `  -> Unlocked Full-Throttle Result: Event=${clearResult.lastEventId}, secretMesaUnlocked=${clearResult.secretMesaUnlocked}, Discovered=${clearResult.discoveredCount}`
+    );
     assert(clearResult.lastEventId === 'E36', `Expected E36 True Clear, got ${clearResult.lastEventId}`);
-    assert(clearResult.discoveredCount === 2, 'Expected 2 discovered events');
 
     // ================= 2. ALL 36 EVENTS LIVE-DRIVE CONTINUITY AUDIT =================
     console.log('[E2E] 2/3 Auditing ALL 36 events (E01..E36) for live-drive stop continuity & zero start-line snaps...');

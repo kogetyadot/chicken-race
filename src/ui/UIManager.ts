@@ -1,5 +1,9 @@
 import type { ISoundSystem } from '../contracts';
-import { EVENTS_CATALOG, TOTAL_EVENTS_COUNT } from '../data/eventsCatalog';
+import {
+  EVENTS_CATALOG,
+  TOTAL_EVENTS_COUNT,
+  getSecretMesaProgress,
+} from '../data/eventsCatalog';
 import type { SaveManager } from '../storage/SaveManager';
 import type {
   EventDefinition,
@@ -835,10 +839,13 @@ export class UIManager {
         </div>
       `;
     } else if (ev.id === 'E35') {
+      const wasNoBrake = summary.telemetry.brakePressCount === 0;
       distanceMetricHtml = `
         <div class="cr-res-metric">
           <span class="cr-res-metric-kicker">OVERRUN</span>
-          <strong class="cr-res-metric-val cr-num">100.00m 突破（減速不足）</strong>
+          <strong class="cr-res-metric-val cr-num">${
+            wasNoBrake ? '100.00m 突破（ノーブレーキ転落）' : '100.00m 突破（減速不足）'
+          }</strong>
           <span class="cr-res-metric-sub cr-num">崖突入速度 ${Math.round(summary.telemetry.exitCliffSpeedKmh)} km/h</span>
         </div>
       `;
@@ -888,6 +895,18 @@ export class UIManager {
         ? `今回: ${summary.stopDistanceM.toFixed(2)}m 地点 — 光っていない「？」の距離帯を狙って新たな転落を探そう！`
         : '光っていない「？」の距離帯で止まると、まだ見ぬ転落イベントが発動！';
 
+    const mesaUnlockBannerHtml = summary.justUnlockedSecretMesa
+      ? `
+        <div class="cr-mesa-unlock-banner" id="cr-mesa-unlock-banner">
+          <div class="cr-mesa-unlock-icon">${getUiIconSvg('sparkIcon')}</div>
+          <div class="cr-mesa-unlock-body">
+            <p class="cr-mesa-unlock-title">【渓谷極秘ニュース】谷底で謎の極秘工事が完了したらしい…！</p>
+            <p class="cr-mesa-unlock-sub">全距離帯で転落を経験した今なら、「止まる」という常識を捨てて全力疾走してみると…？</p>
+          </div>
+        </div>
+      `
+      : '';
+
     this.resultScreenEl.innerHTML = `
       <div class="cr-result-card ${isMiracle ? 'is-miracle' : 'is-fall'}">
         <!-- Top Outcome Banner -->
@@ -921,6 +940,7 @@ export class UIManager {
 
         <!-- Distance Telemetry -->
         ${distanceMetricHtml}
+        ${mesaUnlockBannerHtml}
 
         <!-- Highway Discovery Radar Strip (0m ─────── 100m) -->
         <div class="cr-radar-panel">
@@ -1180,8 +1200,16 @@ export class UIManager {
           `;
         }
 
-        // Locked card — STRICT E36 non-spoiler compliance!
-        const safeHint = ev.isSecretSpoiler ? '？？？【まだ見ぬ真実の結末】' : ev.hint;
+        // Locked card — STRICT E36 non-spoiler compliance with 2-stage exploration progress!
+        const mesaProg = getSecretMesaProgress(discoveredSet);
+        const safeHint = ev.isSecretSpoiler
+          ? mesaProg.unlocked
+            ? '？？？【谷底で謎の極秘工事が完了したらしい…「止まる」という常識を捨てて駆け抜けたら…？】'
+            : `？？？【4つの距離帯すべてで様々な転落を経験しよう（エリア ${mesaProg.zonesCleared}/4・発見 ${Math.min(
+                mesaProg.fallEventsCount,
+                mesaProg.requiredFallEvents
+              )}/${mesaProg.requiredFallEvents}）】`
+          : ev.hint;
         return `
           <article class="cr-dex-card is-locked" aria-label="${noStr} 未発見">
             <div class="cr-dex-card-top">

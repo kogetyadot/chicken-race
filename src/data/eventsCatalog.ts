@@ -582,3 +582,54 @@ export function resolveStoppedEvent(
 
   return bandEvent;
 }
+
+export const SECRET_MESA_REQUIRED_FALLS = 7;
+
+export interface SecretMesaProgress {
+  zonesCleared: number;
+  totalZones: number;
+  fallEventsCount: number;
+  requiredFallEvents: number;
+  unlocked: boolean;
+}
+
+/**
+ * Evaluates whether the "Secret Valley Landing Pad Construction" is complete:
+ * Requires experiencing at least 1 fall in ALL 4 distance bands (0-25m, 25-50m, 50-75m, 75-100m)
+ * AND discovering at least 7 distinct fall events total.
+ */
+export function getSecretMesaProgress(discoveredIds: Iterable<string>): SecretMesaProgress {
+  const set = discoveredIds instanceof Set ? discoveredIds : new Set(discoveredIds);
+  let z1 = false;
+  let z2 = false;
+  let z3 = false;
+  let z4 = false;
+  let fallEventsCount = 0;
+
+  for (const id of set) {
+    const ev = EVENTS_BY_ID[id];
+    if (!ev) continue;
+    if (!ev.isTrueClear) {
+      fallEventsCount += 1;
+    }
+    if (ev.category === 'zone_a_mega' || ev.id === 'E33') z1 = true;
+    else if (ev.category === 'zone_b_nature') z2 = true;
+    else if (ev.category === 'zone_c_surreal') z3 = true;
+    else if (ev.category === 'zone_d_irony' || ev.category === 'zone_e_micro' || ev.id === 'E34') {
+      z4 = true;
+    }
+  }
+
+  const zonesCleared = Number(z1) + Number(z2) + Number(z3) + Number(z4);
+  const unlocked =
+    set.has('E36') || (zonesCleared >= 4 && fallEventsCount >= SECRET_MESA_REQUIRED_FALLS);
+
+  return {
+    zonesCleared,
+    totalZones: 4,
+    fallEventsCount,
+    requiredFallEvents: SECRET_MESA_REQUIRED_FALLS,
+    unlocked,
+  };
+}
+

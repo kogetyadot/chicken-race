@@ -480,12 +480,23 @@ function createE35Handler(): EventScriptHandler {
       ctx.car.setVelocity(curVel.x * 0.4, Math.min(curVel.y, -1.5), Math.max(curVel.z, 15.0));
       ctx.car.setAngularVelocity(1.9, 0.35, 0.25);
 
-      ctx.playSound('brake_squeal_hit', 0.95, 0.9);
+      const noBrakeDive = ctx.telemetry.brakePressCount === 0;
+      if (noBrakeDive) {
+        ctx.playSound('wind_howl', 1.05, 0.9);
+      } else {
+        ctx.playSound('brake_squeal_hit', 0.95, 0.9);
+      }
       ctx.playSound('fall_whistle', 1.0, 1.0);
       ctx.addScreenShake(0.55);
-      ctx.world.emitBurst('smoke', new THREE.Vector3(carPos.x, 0.2, 100.0), 22);
+      if (!noBrakeDive) {
+        ctx.world.emitBurst('smoke', new THREE.Vector3(carPos.x, 0.2, 100.0), 22);
+      }
       ctx.world.emitBurst('sparks', new THREE.Vector3(carPos.x, 0.2, 100.0), 18);
-      ctx.showCallout('ブレーキ間に合わず！！', '100mライン突破・断崖ダイブ！', 'danger');
+      ctx.showCallout(
+        noBrakeDive ? 'ノーブレーキで100m突破！！' : 'ブレーキ間に合わず！！',
+        noBrakeDive ? '当然そのまま70mの断崖絶壁へダイブ！' : '100mライン突破・断崖ダイブ！',
+        'danger'
+      );
       ctx.setCamera({ mode: 'cliff_plunge', timeScale: 0.62, fov: 62, shakeTrauma: 0.4 });
     },
     update(_dt, elapsed, ctx): EventScriptResult {
