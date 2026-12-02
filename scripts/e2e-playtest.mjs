@@ -109,14 +109,49 @@ async function main() {
     assert(clearResult.lastEventId === 'E36', `Expected E36 True Clear, got ${clearResult.lastEventId}`);
     assert(clearResult.discoveredCount === 2, 'Expected 2 discovered events');
 
-    // ================= 2. EVENT STRESS SWEEP =================
-    console.log('[E2E] 2/3 Sweeping representative 3D events for zero runtime exceptions...');
-    const sampleEvents = ['E01', 'E03', 'E08', 'E13', 'E16', 'E19', 'E22', 'E26', 'E27', 'E28', 'E29', 'E34', 'E35'];
-    for (const evId of sampleEvents) {
-      await page.evaluate(async (id) => {
-        await window.__THREE_GAME_TEST_HOOKS__.previewEvent(id, 1.4);
+    // ================= 2. ALL 36 EVENTS LIVE-DRIVE CONTINUITY AUDIT =================
+    console.log('[E2E] 2/3 Auditing ALL 36 events (E01..E36) for live-drive stop continuity & zero start-line snaps...');
+    const allEventIds = Array.from({ length: 36 }, (_, idx) => `E${String(idx + 1).padStart(2, '0')}`);
+
+    for (const evId of allEventIds) {
+      const report = await page.evaluate(async (id) => {
+        return await window.__THREE_GAME_TEST_HOOKS__.auditLiveEventContinuity(id);
       }, evId);
+
+      assert(
+        report.finished,
+        `${evId} failed to complete to result screen: ${JSON.stringify(report)}`
+      );
+      assert(
+        report.frame0DeltaZ <= 0.12 && report.frame0DeltaY <= 0.12,
+        `${evId} jumped at event start! ${JSON.stringify(report)}`
+      );
+      if (evId !== 'E29') {
+        assert(
+          report.minZDuringEvent >= report.stopZ - 0.65,
+          `${evId} snapped backward from stopZ=${report.stopZ} to minZ=${report.minZDuringEvent}! ${JSON.stringify(report)}`
+        );
+      }
+      assert(
+        report.maxTickDeltaZ <= 3.2 && report.maxTickDeltaY <= 1.8,
+        `${evId} had mid-event frame teleport! ${JSON.stringify(report)}`
+      );
+      console.log(
+        `  [OK] ${evId}: stopZ=${report.stopZ.toFixed(2)}m, minZ=${report.minZDuringEvent.toFixed(2)}m, maxdZ=${report.maxTickDeltaZ.toFixed(2)}m, maxdY=${report.maxTickDeltaY.toFixed(2)}m, frames=${report.eventFrames}`
+      );
     }
+
+    // Extra regression test: E32 stopped near 95m+ (matching user's 97.20m iPhone playtest)
+    const e32NearCliff = await page.evaluate(async () => {
+      return await window.__THREE_GAME_TEST_HOOKS__.auditLiveEventContinuity('E32', 66.0);
+    });
+    console.log(
+      `  [OK] E32 (near-cliff regression): stopZ=${e32NearCliff.stopZ.toFixed(2)}m, minZ=${e32NearCliff.minZDuringEvent.toFixed(2)}m`
+    );
+    assert(
+      e32NearCliff.stopZ > 90 && e32NearCliff.minZDuringEvent >= e32NearCliff.stopZ - 0.15,
+      `E32 near-cliff regression snapped back! ${JSON.stringify(e32NearCliff)}`
+    );
 
     assert(errors.length === 0, `Desktop errors encountered:\n${errors.join('\n')}`);
     await desktopCtx.close();
@@ -142,25 +177,39 @@ async function main() {
     }));
     assert(overflow.scrollW <= overflow.innerW + 1, `Horizontal overflow on mobile: ${JSON.stringify(overflow)}`);
 
-    // Open Encyclopedia button and verify layout + spoiler protection
-    await mPage.evaluate(() => window.__THREE_GAME_TEST_HOOKS__.setState('encyclopedia'));
+    // Unlock one event first, open Encyclopedia, tap the unlocked card to open Spotlight, and verify unified scroll body!
+    await mPage.evaluate(async () => {
+      await window.__THREE_GAME_TEST_HOOKS__.auditLiveEventContinuity('E32', 66.0);
+      await window.__THREE_GAME_TEST_HOOKS__.setState('encyclopedia');
+    });
+    await mPage.click('.cr-dex-card.is-unlocked');
     const encCheck = await mPage.evaluate(() => {
       const text = document.body.innerText;
+      const scrollBody = document.querySelector('#cr-dex-scroll-body');
+      const spotlight = document.querySelector('.cr-dex-spotlight');
       return {
         hasTitle: text.includes('転落図鑑'),
         hasNoSpoiler: !text.includes('ブレーキを踏まず') && !text.includes('秘密の着地台'),
+        hasSpotlight: Boolean(spotlight),
+        scrollBodyHeight: scrollBody ? scrollBody.clientHeight : 0,
+        scrollBodyScrollHeight: scrollBody ? scrollBody.scrollHeight : 0,
         scrollW: document.documentElement.scrollWidth,
         innerW: window.innerWidth,
       };
     });
     assert(encCheck.hasTitle, 'Mobile encyclopedia title missing');
     assert(encCheck.hasNoSpoiler, 'Locked encyclopedia spoiled E36!');
+    assert(encCheck.hasSpotlight, 'Expected unlocked card spotlight to open');
+    assert(
+      encCheck.scrollBodyHeight >= 380 && encCheck.scrollBodyScrollHeight > encCheck.scrollBodyHeight,
+      `Expected roomy unified mobile scroll body, got ${JSON.stringify(encCheck)}`
+    );
     assert(encCheck.scrollW <= encCheck.innerW + 1, 'Encyclopedia overflowed mobile width');
 
     assert(mErrors.length === 0, `Mobile errors encountered:\n${mErrors.join('\n')}`);
     await mobileCtx.close();
 
-    console.log('[E2E] ALL DESKTOP, EVENT SWEEP & MOBILE CHECKS PASSED!');
+    console.log('[E2E] ALL DESKTOP, 36-EVENT CONTINUITY & MOBILE CHECKS PASSED!');
   } finally {
     await browser.close();
   }

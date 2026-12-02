@@ -585,16 +585,57 @@ export class PhysicsSystem implements IPhysicsCarHandle {
   // ============================================================================
 
   public setKinematicMode(kinematic: boolean): void {
-    if (this.kinematicMode === kinematic && this.initialized) return;
+    if (!this.initialized) {
+      this.kinematicMode = kinematic;
+      return;
+    }
+
+    // Always synchronize Rapier rigid body transform from current (posX, posY, posZ, pitch, yaw, roll)
+    // BEFORE toggling body type so switching Kinematic -> Dynamic NEVER snaps back to a stale (0,0,0) origin!
+    const safeY =
+      !kinematic && this.posZ <= CLIFF_EDGE_Z && this.posY > -0.25
+        ? Math.max(0.02, this.posY)
+        : this.posY;
+    this.posY = safeY;
+    this.heroCar.root.position.set(this.posX, safeY, this.posZ);
+
+    this.tmpEuler.set(this.pitchRad, this.yawRad, this.rollRad, 'YXZ');
+    this.tmpQuat.setFromEuler(this.tmpEuler);
+    this.heroCar.root.quaternion.copy(this.tmpQuat);
+    const rot = {
+      x: this.tmpQuat.x,
+      y: this.tmpQuat.y,
+      z: this.tmpQuat.z,
+      w: this.tmpQuat.w,
+    };
+
+    this.carBody.setTranslation({ x: this.posX, y: safeY, z: this.posZ }, true);
+    this.carBody.setRotation(rot, true);
+
+    if (this.kinematicMode === kinematic) {
+      if (kinematic) {
+        this.carBody.setNextKinematicTranslation({ x: this.posX, y: safeY, z: this.posZ });
+        this.carBody.setNextKinematicRotation(rot);
+      }
+      return;
+    }
+
     this.kinematicMode = kinematic;
-    if (!this.initialized) return;
 
     if (kinematic) {
       this.carBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+      this.carBody.setTranslation({ x: this.posX, y: safeY, z: this.posZ }, true);
+      this.carBody.setNextKinematicTranslation({ x: this.posX, y: safeY, z: this.posZ });
+      this.carBody.setRotation(rot, true);
+      this.carBody.setNextKinematicRotation(rot);
       this.carBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
       this.carBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
     } else {
       this.carBody.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      this.carBody.setTranslation({ x: this.posX, y: safeY, z: this.posZ }, true);
+      this.carBody.setRotation(rot, true);
+      this.carBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.carBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
       this.carBody.setLinearDamping(0.14);
       this.carBody.setAngularDamping(0.45);
       this.carBody.enableCcd(true);
@@ -1041,13 +1082,16 @@ export class PhysicsSystem implements IPhysicsCarHandle {
     this.heroCar.root.quaternion.copy(this.tmpQuat);
 
     if (!this.initialized) return;
-    this.carBody.setNextKinematicTranslation({ x, y, z });
-    this.carBody.setNextKinematicRotation({
+    const rot = {
       x: this.tmpQuat.x,
       y: this.tmpQuat.y,
       z: this.tmpQuat.z,
       w: this.tmpQuat.w,
-    });
+    };
+    this.carBody.setTranslation({ x, y, z }, true);
+    this.carBody.setNextKinematicTranslation({ x, y, z });
+    this.carBody.setRotation(rot, true);
+    this.carBody.setNextKinematicRotation(rot);
   }
 
   private syncTiltedRoadBody(

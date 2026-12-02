@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EventScriptResult } from '../../contracts';
 import {
   applyCliffFailsafe,
+  calcChasmArcVz,
   clamp,
   createAngryBoulder,
   createSlotMachineAndCoin,
@@ -56,19 +57,18 @@ function createE29Handler(): EventScriptHandler {
         const k = easeInQuad(elapsed / 1.15);
         const cz = lerp(startPos.z, 0.6, k);
         const cx = lerp(startPos.x, 0, k);
-        ctx.car.setPosition(cx, 0.5, cz);
+        ctx.car.setPosition(cx, 0.0, cz);
         ctx.world.emitBurst('smoke', new THREE.Vector3(cx, 0.3, cz + 1.5), 3);
       } else if (elapsed < 1.32) {
         const comp = (elapsed - 1.15) / 0.17;
         bumper.coils.scale.z = lerp(1.0, 0.28, comp);
-        ctx.car.setPosition(0, 0.5, lerp(0.6, -0.4, comp));
+        ctx.car.setPosition(0, 0.0, lerp(0.6, -0.4, comp));
       } else if (!catapulted) {
         catapulted = true;
         bumper.coils.scale.z = 1.45;
         ctx.car.setKinematicMode(false);
-        ctx.car.setPosition(0, 2.2, 1.8);
-        // 115m+ forward launch over z = 100m cliff!
-        ctx.car.setVelocity(0, 22.5, 58.0);
+        ctx.car.setPosition(0, 0.45, 0.0);
+        ctx.car.setVelocity(0, 29.8, calcChasmArcVz(0.0, 29.8, 118.0));
         ctx.car.setAngularVelocity(-3.2, 0.4, 0.3);
 
         ctx.playSound('spring_boing', 0.9, 1.0);
@@ -130,11 +130,10 @@ function createE30Handler(): EventScriptHandler {
         ctx.car.setDriverPose('panic');
         ctx.car.triggerCarBreakapart(0.85);
 
-        const dist = Math.max(35, 108 - startPos.z);
-        const vy = 21.0;
-        const vz = Math.max(36, dist / (((2 * vy) / 9.81) * 0.82));
+        const vy = 27.2;
+        const vz = calcChasmArcVz(startPos.z, vy, 118.0);
 
-        ctx.car.setPosition(startPos.x, 1.8, startPos.z + 1.2);
+        ctx.car.setPosition(startPos.x, 0.45, startPos.z + 0.2);
         ctx.car.setVelocity(0, vy, vz);
         ctx.car.setAngularVelocity(3.4, 0.9, 0.7);
 
@@ -198,7 +197,7 @@ function createE31Handler(): EventScriptHandler {
         const z1 = lerp(startPos.z, 105.0, (idx + 1) / 4);
         const cz = lerp(z0, z1, localT);
         const cx = lerp(startPos.x, 0, clamp(elapsed / 1.5, 0, 1));
-        const cy = 0.5 + Math.sin(localT * Math.PI) * heights[idx];
+        const cy = Math.sin(localT * Math.PI) * heights[idx];
         const pitch = -Math.cos(localT * Math.PI) * (0.18 + idx * 0.08);
 
         ctx.car.setPosition(cx, cy, cz);
@@ -206,7 +205,7 @@ function createE31Handler(): EventScriptHandler {
       } else if (!released) {
         released = true;
         ctx.car.setKinematicMode(false);
-        ctx.car.setPosition(0, 5.5, 105.5);
+        ctx.car.setPosition(0, 0.05, 105.05);
         ctx.car.setVelocity(0, -6.0, 22.0);
         ctx.car.setAngularVelocity(2.4, 0.4, 0.2);
         ctx.playSound('fall_whistle', 1.0, 0.95);
@@ -317,9 +316,9 @@ function createE33Handler(): EventScriptHandler {
           ctx.car.setKinematicMode(false);
           ctx.car.setDriverPose('panic');
           ctx.car.triggerCarBreakapart(0.75);
-          ctx.car.setPosition(carPos.x, 2.2, Math.max(1.5, carPos.z + 1.2));
+          ctx.car.setPosition(carPos.x, 0.45, carPos.z + 0.2);
           // Bat 110m+ forward right over the z = 100m cliff!
-          ctx.car.setVelocity(0, 22.5, 56.5);
+          ctx.car.setVelocity(0, 23.5, 57.5);
           ctx.car.setAngularVelocity(-3.5, 0.7, 0.5);
 
           ctx.playSound('metal_clang', 0.8, 1.0);
@@ -533,7 +532,7 @@ function createE36Handler(): EventScriptHandler {
         const cx = lerp(startPos.x, 0, easeOutCubic(k));
         const cz = lerp(Math.max(100.0, startPos.z), 150.0, k);
         // Parabolic leap peaking around y = +4.2m before dropping onto Miracle Mesa y = -22.0m
-        const linearY = lerp(Math.max(0.45, startPos.y), -22.0, k);
+        const linearY = lerp(startPos.y, -22.0, k);
         const arcBoost = Math.sin(k * Math.PI) * 9.5;
         const cy = linearY + arcBoost;
         const pitch = lerp(-0.14, 0.16, k) * (1 - Math.pow(k, 4));

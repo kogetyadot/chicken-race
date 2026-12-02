@@ -31,6 +31,7 @@ const _velTmp = new THREE.Vector3();
 export function isCarPlunged(ctx: EventExecutionContext): boolean {
   const p = ctx.car.getPosition(_posTmp);
   return (
+    (p.z > 94.0 && p.y < -18.0) ||
     (p.z > 100.2 && p.y < -14.5) ||
     (p.z > 103.5 && p.y < -12.0) ||
     (Math.abs(p.x) > 14.5 && p.y < -14.5)

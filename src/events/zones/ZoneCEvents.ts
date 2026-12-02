@@ -151,8 +151,8 @@ function createE16Handler(): EventScriptHandler {
           swung = true;
           ctx.car.setKinematicMode(false);
           ctx.car.setDriverPose('panic');
-          ctx.car.setPosition(startPos.x, 2.5, startPos.z + 1.0);
-          ctx.car.setVelocity(0, 26.5, calcChasmArcVz(startPos.z, 26.5, 118.0));
+          ctx.car.setPosition(startPos.x, 2.25, startPos.z + 0.2);
+          ctx.car.setVelocity(0, 26.8, calcChasmArcVz(startPos.z, 26.8, 118.0));
           ctx.car.setAngularVelocity(-4.2, 0.8, 0.4);
 
           ctx.playSound('golf_swing_ping', 1.0, 1.0);
@@ -295,10 +295,10 @@ function createE18Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
 
-        const vy = 27.5;
+        const vy = 28.2;
         const vz = calcChasmArcVz(startPos.z, vy, 116.0);
 
-        ctx.car.setPosition(startPos.x, 2.4, startPos.z + 0.5);
+        ctx.car.setPosition(startPos.x, 0.45, startPos.z + 0.15);
         ctx.car.setVelocity(0, vy, vz);
         ctx.car.setAngularVelocity(-3.4, 0.5, 0.6);
 
@@ -366,10 +366,10 @@ function createE19Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
 
-        const vy = 25.5;
+        const vy = 26.5;
         const vz = calcChasmArcVz(startPos.z, vy, 116.0);
 
-        ctx.car.setPosition(startPos.x, 2.2, startPos.z + 0.8);
+        ctx.car.setPosition(startPos.x, 1.05, startPos.z + 0.2);
         ctx.car.setVelocity(0, vy, vz);
         ctx.car.setAngularVelocity(2.8, 1.2, -0.7);
 
@@ -480,7 +480,8 @@ function createE20Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
         ctx.car.triggerCarBreakapart(0.75);
-        ctx.car.setVelocity(0, 16.0, 48.0);
+        ctx.car.setPosition(startPos.x, 0.45, startPos.z + 0.15);
+        ctx.car.setVelocity(0, 24.8, calcChasmArcVz(startPos.z, 24.8, 118.0));
         ctx.car.setAngularVelocity(2.2, 0.6, 0.5);
 
         ctx.playSound('car_crash_heavy', 0.85, 1.0);

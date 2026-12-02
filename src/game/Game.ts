@@ -38,6 +38,21 @@ declare global {
       hideDebugUi: (hidden: boolean) => void;
       setState: (state: string) => Promise<{ state: string }>;
       previewEvent: (eventId: string, advanceSec?: number) => Promise<void>;
+      auditLiveEventContinuity: (
+        eventId: string,
+        brakeTriggerZ?: number
+      ) => Promise<{
+        eventId: string;
+        stopZ: number;
+        stopY: number;
+        frame0DeltaZ: number;
+        frame0DeltaY: number;
+        maxTickDeltaZ: number;
+        maxTickDeltaY: number;
+        minZDuringEvent: number;
+        finished: boolean;
+        eventFrames: number;
+      }>;
     };
     __THREE_GAME_DIAGNOSTICS__?: {
       phase: GamePhase;
@@ -730,6 +745,102 @@ export class Game {
       },
       hideDebugUi: (_hidden: boolean) => {},
       previewEvent: setupEventPreview,
+      auditLiveEventContinuity: async (eventId: string, brakeTriggerZ?: number) => {
+        await this.textures.whenReady();
+        const ev = EVENTS_BY_ID[eventId];
+        if (!ev) throw new Error(`Unknown eventId: ${eventId}`);
+
+        this.startRun(true);
+        const holdAtStart = eventId === 'E33';
+        this.input.setSimulatedBrake(holdAtStart);
+
+        const desiredStopZ =
+          eventId === 'E34'
+            ? 77.7
+            : ev.minMeters !== undefined && ev.maxMeters !== undefined
+              ? Math.min(98.2, (ev.minMeters + ev.maxMeters) * 0.5)
+              : 62.0;
+
+        // Step countdown + driving until stopping_pause or event_playing/true_clear_flight
+        let guard = 0;
+        let brakedInDrive = holdAtStart;
+        while (
+          (this.phase === 'countdown' || this.phase === 'driving') &&
+          guard < 900
+        ) {
+          if (this.phase === 'driving' && !brakedInDrive && eventId !== 'E36') {
+            const snap = this.physics.getVehicleStateSnapshot();
+            const shouldBrake =
+              brakeTriggerZ !== undefined
+                ? snap.z >= brakeTriggerZ
+                : eventId === 'E35'
+                  ? snap.z >= 88.0
+                  : snap.z + (snap.speedMs * snap.speedMs) / 51.5 >= desiredStopZ;
+            if (shouldBrake) {
+              brakedInDrive = true;
+              this.telemetry.brakePressCount += 1;
+              this.input.setSimulatedBrake(true);
+            }
+          }
+          this.stepSimulation(1 / 60);
+          guard++;
+        }
+
+        // Release brake once in stopping_pause (unless E29 which tests reverse trigger)
+        if (this.phase === 'stopping_pause') {
+          this.activeEvent = ev;
+          this.input.setSimulatedBrake(eventId === 'E29');
+          while (this.phase === 'stopping_pause' && guard < 1300) {
+            this.stepSimulation(1 / 60);
+            guard++;
+          }
+        }
+        this.input.setSimulatedBrake(false);
+
+        // Record exact pose right as the event started (frame 0 of event)
+        const preSnap = this.physics.getVehicleStateSnapshot();
+        const stopZ = this.telemetry.stopDistanceM;
+        const stopY = 0.0;
+        const frame0DeltaZ = Math.abs(preSnap.z - stopZ);
+        const frame0DeltaY = Math.abs(preSnap.y - stopY);
+
+        let prevZ = preSnap.z;
+        let prevY = preSnap.y;
+        let maxTickDeltaZ = frame0DeltaZ;
+        let maxTickDeltaY = frame0DeltaY;
+        let minZDuringEvent = preSnap.z;
+        let eventFrames = 0;
+
+        while (
+          (this.phase === 'event_playing' || this.phase === 'true_clear_flight') &&
+          eventFrames < 600
+        ) {
+          this.stepSimulation(1 / 60);
+          const cur = this.physics.getVehicleStateSnapshot();
+          maxTickDeltaZ = Math.max(maxTickDeltaZ, Math.abs(cur.z - prevZ));
+          maxTickDeltaY = Math.max(maxTickDeltaY, Math.abs(cur.y - prevY));
+          minZDuringEvent = Math.min(minZDuringEvent, cur.z);
+          prevZ = cur.z;
+          prevY = cur.y;
+          eventFrames++;
+        }
+
+        this.renderer.render(this.scene, this.cameraController.camera);
+        this.publishDiagnostics();
+
+        return {
+          eventId,
+          stopZ: Number(stopZ.toFixed(3)),
+          stopY,
+          frame0DeltaZ: Number(frame0DeltaZ.toFixed(3)),
+          frame0DeltaY: Number(frame0DeltaY.toFixed(3)),
+          maxTickDeltaZ: Number(maxTickDeltaZ.toFixed(3)),
+          maxTickDeltaY: Number(maxTickDeltaY.toFixed(3)),
+          minZDuringEvent: Number(minZDuringEvent.toFixed(3)),
+          finished: this.phase === 'result',
+          eventFrames,
+        };
+      },
       setState: async (state: string) => {
         await this.textures.whenReady();
         switch (state) {

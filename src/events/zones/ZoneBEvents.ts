@@ -220,10 +220,10 @@ function createE10Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
 
-        const vy = 28.5;
+        const vy = 29.2;
         const vz = calcChasmArcVz(startPos.z, vy, 118.0);
 
-        ctx.car.setPosition(startPos.x, 2.0, startPos.z + 0.4);
+        ctx.car.setPosition(startPos.x, 0.45, startPos.z + 0.15);
         ctx.car.setVelocity(0, vy, vz);
         ctx.car.setAngularVelocity(2.2, 1.5, -0.8);
 
@@ -293,7 +293,7 @@ function createE11Handler(): EventScriptHandler {
         dozer.root.position.set(lerp(carX, 0, clamp(elapsed * 0.5, 0, 1)), 0, dozerZ);
 
         const frontBladeZ = dozerZ + 4.1;
-        if (!scooped && frontBladeZ >= carPos.z - 1.2) {
+        if (!scooped && frontBladeZ + 1.55 >= carPos.z) {
           scooped = true;
           ctx.playSound('metal_clang', 0.9, 0.95);
           ctx.addScreenShake(0.5);
@@ -301,7 +301,7 @@ function createE11Handler(): EventScriptHandler {
         }
 
         if (scooped) {
-          ctx.car.setPosition(dozer.root.position.x, 0.35, frontBladeZ + 1.55);
+          ctx.car.setPosition(dozer.root.position.x, 0.32, frontBladeZ + 1.55);
           ctx.car.setRotationEuler(-0.12, 0, 0);
           dozer.bladePivot.rotation.x = -0.18;
         }
@@ -310,7 +310,7 @@ function createE11Handler(): EventScriptHandler {
           dumped = true;
           dozer.bladePivot.rotation.x = -0.68;
           ctx.car.setKinematicMode(false);
-          ctx.car.setPosition(0, 1.6, 101.2);
+          ctx.car.setPosition(dozer.root.position.x, 0.42, frontBladeZ + 1.55);
           ctx.car.setVelocity(0, 5.5, 22.0);
           ctx.car.setAngularVelocity(2.6, 0.3, 0.2);
           ctx.playSound('whistle_blow', 1.2, 0.9);
@@ -370,10 +370,10 @@ function createE12Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
 
-        const vy = 26.5;
+        const vy = 27.5;
         const vz = calcChasmArcVz(carPos.z, vy, 118.0);
 
-        ctx.car.setPosition(carPos.x, 1.8, carPos.z + 0.5);
+        ctx.car.setPosition(carPos.x, 0.45, carPos.z + 0.15);
         ctx.car.setVelocity(0, vy, vz);
         ctx.car.setAngularVelocity(-2.8, 0.9, 0.5);
 
@@ -494,11 +494,17 @@ function createE13Handler(): EventScriptHandler {
         });
       }
 
-      if (ballLaunched && !strikePlayed && elapsed > 0.98) {
+      const ballContact =
+        ballLaunched &&
+        !strikePlayed &&
+        ((ball && ball.position.z + 2.6 >= startPos.z - 2.1) || elapsed >= 0.9);
+
+      if (ballContact) {
         strikePlayed = true;
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
-        ctx.car.setVelocity(0, 24.0, calcChasmArcVz(carPos.z, 24.0, 118.0));
+        ctx.car.setPosition(startPos.x, 0.55, startPos.z + 0.2);
+        ctx.car.setVelocity(0, 27.5, calcChasmArcVz(startPos.z, 27.5, 118.0));
         ctx.car.setAngularVelocity(2.5, 3.2, 1.4);
         ctx.playSound('bowling_strike', 1.0, 1.0);
         ctx.addScreenShake(0.9);
@@ -574,7 +580,7 @@ function createE14Handler(): EventScriptHandler {
         const vz = lerp(startPos.z, 105.0, k);
         vortex.position.set(vx, 0, vz);
 
-        const orbitR = 1.2 + k * 1.4;
+        const orbitR = k * 2.2;
         const spin = elapsed * 13;
         const cy = lerp(0.0, 12.5, easeOutCubic(k));
         ctx.car.setPosition(vx + Math.cos(spin) * orbitR, cy, vz + Math.sin(spin) * orbitR);

@@ -67,7 +67,8 @@ function createE22Handler(): EventScriptHandler {
         const z1 = lerp(startPos.z, 98.5, (idx + 1) / 3);
         const cz = lerp(z0, z1, localT);
         const cx = lerp(startPos.x, 0, clamp(elapsed / 1.8, 0, 1));
-        const arcY = 1.25 + Math.sin(localT * Math.PI) * (2.6 + idx * 0.8);
+        const liftBase = Math.min(1.1, elapsed * 3.5);
+        const arcY = liftBase + Math.sin(localT * Math.PI) * (2.6 + idx * 0.8);
 
         ctx.car.setPosition(cx, arcY, cz);
         ctx.car.setRotationEuler(-0.12 * Math.sin(localT * Math.PI), 0, 0.08 * Math.cos(elapsed * 8));
@@ -85,8 +86,8 @@ function createE22Handler(): EventScriptHandler {
         thrownOff = true;
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
-        ctx.car.setPosition(0, 2.8, 99.2);
-        ctx.car.setVelocity(0, 11.5, 19.5);
+        ctx.car.setPosition(0, 1.15, 98.6);
+        ctx.car.setVelocity(0, 13.5, 19.5);
         ctx.car.setAngularVelocity(2.2, 0.6, 0.4);
         ctx.playSound('crowd_wasshoi', 1.22, 1.0);
         ctx.playSound('fall_whistle', 1.0, 0.95);
@@ -363,17 +364,17 @@ function createE25Handler(): EventScriptHandler {
 // E26: ワンテンポ遅れて崩れる断崖
 function createE26Handler(): EventScriptHandler {
   let crack: THREE.Group | null = null;
-  let splitZ = 90.5;
+  let splitZ = 90.0;
   let startPos = new THREE.Vector3();
   let cracked = false;
-  let collapsed = false;
+  let releasedDynamic = false;
 
   return {
     start(ctx) {
       cracked = false;
-      collapsed = false;
+      releasedDynamic = false;
       startPos.copy(ctx.car.getPosition());
-      splitZ = Math.min(91.0, startPos.z - 2.4);
+      splitZ = Math.min(90.5, startPos.z - 2.0);
 
       crack = createCliffCrackLines();
       crack.position.set(0, 0, splitZ);
@@ -401,15 +402,26 @@ function createE26Handler(): EventScriptHandler {
       }
 
       if (elapsed >= 1.75) {
-        const dropT = clamp((elapsed - 1.75) / 1.4, 0, 1);
-        ctx.world.collapseCliffSlab(splitZ, easeInQuad(dropT));
+        const p = easeInQuad(clamp((elapsed - 1.75) / 1.4, 0, 1));
+        ctx.world.collapseCliffSlab(splitZ, p);
 
-        if (!collapsed) {
-          collapsed = true;
+        if (p < 0.55) {
+          // Ride smoothly atop the tilting/dropping cliff slab right from exact startPos (0.0m jump at p=0)!
+          const hingeZ = Math.min(90.0, startPos.z - 1.5);
+          const fallT = Math.max(0, (p - 0.16) / 0.84);
+          const slabDropY = p < 0.16 ? -(p / 0.16) * 0.38 : -0.38 - fallT * fallT * 42.0;
+          const slabForwardOffset = p < 0.16 ? (p / 0.16) * 0.18 : 0.18 + fallT * 5.2;
+          const slabPitch = p < 0.16 ? (p / 0.16) * 0.09 : 0.09 + fallT * 1.05;
+          const localZ = (startPos.z - hingeZ) + fallT * 6.5;
+          const carY = slabDropY - Math.sin(slabPitch) * localZ * (p < 0.16 ? p / 0.16 : 1.0);
+          const carZ = hingeZ + slabForwardOffset + Math.cos(slabPitch) * localZ;
+          ctx.car.setPosition(startPos.x, carY, carZ);
+          ctx.car.setRotationEuler(slabPitch, 0, fallT * 0.14);
+        } else if (!releasedDynamic) {
+          releasedDynamic = true;
           ctx.car.setKinematicMode(false);
-          ctx.car.setPosition(startPos.x, 0.2, Math.max(startPos.z, 101.2));
-          ctx.car.setVelocity(0, -6.5, 8.5);
-          ctx.car.setAngularVelocity(1.8, 0.3, 0.4);
+          ctx.car.setVelocity(0, -18.0, 11.5);
+          ctx.car.setAngularVelocity(2.1, 0.3, 0.4);
           ctx.playSound('rock_crack', 0.75, 1.0);
           ctx.playSound('fall_whistle', 1.0, 0.95);
           ctx.addScreenShake(0.75);
@@ -442,11 +454,12 @@ function createE27Handler(): EventScriptHandler {
       startPos.copy(ctx.car.getPosition());
 
       bubble = createReliefBubble();
-      bubble.root.position.set(startPos.x, 0.0, 99.3);
+      bubble.root.position.set(startPos.x, 0.0, startPos.z);
       ctx.eventGroup.add(bubble.root);
 
+      // Keep car at its EXACT stopped position (95.0..98.5m) — zero snap!
       ctx.car.setKinematicMode(true);
-      ctx.car.setPosition(startPos.x, 0.0, 99.3);
+      ctx.car.setPosition(startPos.x, 0.0, startPos.z);
       ctx.setCamera({ mode: 'event_front_micro', fov: 46 });
     },
     update(_dt, elapsed, ctx): EventScriptResult {
@@ -460,23 +473,27 @@ function createE27Handler(): EventScriptHandler {
         reclined = true;
         ctx.car.setDriverPose('relief_recline');
         ctx.playSound('seat_recline', 1.0, 1.0);
-        ctx.showCallout('「ふぅ〜…助かったぁ…」', 'シートを倒した反動で…！？', 'funny');
+        ctx.showCallout('「ふぅ〜…助かったぁ…」', 'シートを倒した反動でサイドブレーキ解除！？', 'funny');
       }
 
-      if (elapsed >= 0.65 && elapsed < 2.15) {
-        const t = (elapsed - 0.65) / 1.5;
-        const cz = lerp(99.3, 100.15, easeOutCubic(t));
-        const pitch = Math.sin(t * Math.PI * 2.5) * 0.08 + t * 0.22;
+      if (elapsed >= 0.65 && elapsed < 2.25) {
+        const t = (elapsed - 0.65) / 1.6;
+        // Brief backward rock from seat recline, then smooth forward roll from exact startPos.z to cliff lip 100.15m!
+        const rockBack = Math.sin(Math.min(1, t * 4) * Math.PI) * -0.18;
+        const rollFwd = easeInQuad(t);
+        const cz = lerp(startPos.z, 100.15, rollFwd) + rockBack * (1 - rollFwd);
+        const brinkT = clamp((cz - 99.1) / 1.05, 0, 1);
+        const pitch = -Math.sin(Math.min(1, t * 3.5) * Math.PI) * 0.06 + brinkT * 0.28;
         ctx.car.setPosition(startPos.x, 0.0, cz);
         ctx.car.setRotationEuler(pitch, 0, 0);
         bubble.root.position.set(startPos.x, 0.0, cz);
-      } else if (elapsed >= 2.15 && !tipped) {
+      } else if (elapsed >= 2.25 && !tipped) {
         tipped = true;
         bubble.root.visible = false;
         ctx.car.setDriverPose('panic');
         ctx.car.setKinematicMode(false);
-        ctx.car.setPosition(startPos.x, 0.0, 100.85);
-        ctx.car.setVelocity(0, -4.5, 8.5);
+        ctx.car.setPosition(startPos.x, -0.02, 100.20);
+        ctx.car.setVelocity(0, -5.0, 9.0);
         ctx.car.setAngularVelocity(2.4, 0.1, 0.1);
         ctx.playSound('fall_whistle', 1.0, 0.95);
         ctx.setCamera({ mode: 'cliff_plunge', fov: 60 });
@@ -495,6 +512,8 @@ function createE27Handler(): EventScriptHandler {
 // E28: 運命の青い蝶々（0.1グラムの悲劇）
 function createE28Handler(): EventScriptHandler {
   let butterfly: ReturnType<typeof createBlueButterfly> | null = null;
+  let startPos = new THREE.Vector3();
+  let brinkZ = 99.35;
   let landed = false;
   let plunged = false;
 
@@ -502,15 +521,16 @@ function createE28Handler(): EventScriptHandler {
     start(ctx) {
       landed = false;
       plunged = false;
+      startPos.copy(ctx.car.getPosition());
+      brinkZ = Math.max(99.35, startPos.z);
 
-      // Poise car right on the razor brink at (0, 0.0, 99.35) with slight overhang pitch 0.035
+      // Start at EXACT stopped position (no instant snap!) and creep smoothly to brinkZ over 0.45s
       ctx.car.setKinematicMode(true);
-      ctx.car.setPosition(0, 0.0, 99.35);
-      ctx.car.setRotationEuler(0.035, 0, 0);
+      ctx.car.setPosition(startPos.x, 0.0, startPos.z);
 
       butterfly = createBlueButterfly();
       butterfly.root.scale.setScalar(0.85);
-      butterfly.root.position.set(0.3, 2.2, 101.3);
+      butterfly.root.position.set(startPos.x + 0.3, 2.2, brinkZ + 1.93);
       ctx.eventGroup.add(butterfly.root);
 
       ctx.setCamera({
@@ -523,38 +543,43 @@ function createE28Handler(): EventScriptHandler {
     update(dt, elapsed, ctx): EventScriptResult {
       if (!butterfly) return { finished: true };
 
+      const settleK = easeOutCubic(clamp(elapsed / 0.45, 0, 1));
+      const curCarZ = lerp(startPos.z, brinkZ, settleK);
+      const hoodTipZ = brinkZ + 1.93;
+
       const flapSpeed = elapsed >= 1.55 && elapsed < 2.25 ? 3.2 : 18.0;
       const flap = Math.sin(elapsed * flapSpeed) * 0.68;
       butterfly.leftWing.rotation.z = -flap;
       butterfly.rightWing.rotation.z = flap;
 
       if (elapsed < 1.55) {
-        // Flutter down delicately onto the front red nose tip at (0, 0.80, 101.28)
+        ctx.car.setPosition(startPos.x, 0.0, curCarZ);
+        ctx.car.setRotationEuler(0.035 * settleK, 0, 0);
+
         const k = easeOutCubic(elapsed / 1.55);
         butterfly.root.position.set(
-          lerp(0.3, 0, k) + Math.sin(elapsed * 5.0) * (1 - k) * 0.45,
+          lerp(startPos.x + 0.3, startPos.x, k) + Math.sin(elapsed * 5.0) * (1 - k) * 0.45,
           lerp(2.2, 0.80, k) + Math.sin(elapsed * 7.0) * (1 - k) * 0.16,
-          lerp(101.3, 101.28, k)
+          lerp(hoodTipZ + 0.05, hoodTipZ, k)
         );
       } else if (elapsed < 2.25) {
-        // Landed on front nose tip! Delicate stillness until elapsed = 2.25s
         if (!landed) {
           landed = true;
           ctx.playSound('butterfly_sparkle', 1.0, 1.0);
           ctx.showCallout('あっ……青い蝶々がボンネットに……', '0.1グラムの悲劇', 'funny');
         }
-        butterfly.root.position.set(0, 0.80, 101.28);
+        ctx.car.setPosition(startPos.x, 0.0, brinkZ);
+        ctx.car.setRotationEuler(0.035, 0, 0);
+        butterfly.root.position.set(startPos.x, 0.80, hoodTipZ);
       } else if (elapsed < 3.2) {
-        // Car slowly pitches nose-first off the cliff!
         ctx.car.setDriverPose('panic');
         const k = easeInQuad((elapsed - 2.25) / 0.95);
         const pitch = lerp(0.035, Math.PI * 0.48, k);
-        const cz = lerp(99.35, 100.95, k);
+        const cz = lerp(brinkZ, 100.95, k);
         const cy = lerp(0.0, -1.2, k);
-        ctx.car.setPosition(0, cy, cz);
+        ctx.car.setPosition(startPos.x, cy, cz);
         ctx.car.setRotationEuler(pitch, 0, 0);
 
-        // Butterfly flutters serenely upward
         butterfly.root.position.y += dt * 1.8;
         butterfly.root.position.z += dt * 0.7;
       } else if (!plunged) {

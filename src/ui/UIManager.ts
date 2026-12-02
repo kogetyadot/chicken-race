@@ -386,8 +386,10 @@ export class UIManager {
 
             <div class="cr-dex-stats-bar" id="cr-dex-stats-bar"></div>
             <nav class="cr-dex-tabs" id="cr-dex-tabs" aria-label="図鑑カテゴリ"></nav>
-            <div class="cr-dex-detail-drawer is-hidden" id="cr-dex-detail"></div>
-            <div class="cr-dex-grid" id="cr-dex-grid"></div>
+            <div class="cr-dex-scroll-body" id="cr-dex-scroll-body">
+              <div class="cr-dex-detail-drawer is-hidden" id="cr-dex-detail"></div>
+              <div class="cr-dex-grid" id="cr-dex-grid"></div>
+            </div>
 
             <footer class="cr-dex-footer">
               <div class="cr-dex-reset-area" id="cr-dex-reset-area"></div>
@@ -1085,6 +1087,8 @@ export class UIManager {
       `;
     }).join('');
 
+    const scrollBodyEl = this.root.querySelector<HTMLElement>('#cr-dex-scroll-body');
+
     this.encyclopediaTabsEl.querySelectorAll<HTMLButtonElement>('.cr-dex-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.getAttribute('data-tab-id') as EncyclopediaFilterId;
@@ -1093,7 +1097,7 @@ export class UIManager {
           this.selectedEventId = null;
           this.soundSystem?.playCue('ui_click');
           this.renderEncyclopediaContent(this.saveManager.getSave());
-          this.encyclopediaGridEl.scrollTop = 0;
+          if (scrollBodyEl) scrollBodyEl.scrollTop = 0;
         }
       });
     });
@@ -1205,9 +1209,13 @@ export class UIManager {
         const activate = () => {
           const id = card.getAttribute('data-ev-id');
           if (!id) return;
-          this.selectedEventId = this.selectedEventId === id ? null : id;
+          const opening = this.selectedEventId !== id;
+          this.selectedEventId = opening ? id : null;
           this.soundSystem?.playCue('ui_click');
           this.renderEncyclopediaContent(this.saveManager.getSave());
+          if (opening && scrollBodyEl) {
+            scrollBodyEl.scrollTo({ top: 0, behavior: 'smooth' });
+          }
         };
         card.addEventListener('click', activate);
         card.addEventListener('keydown', (e) => {

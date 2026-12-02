@@ -554,20 +554,28 @@ export function resolveStoppedEvent(
 
   const bandAlreadyFound = discoveredIds.has(bandEvent.id);
 
-  // Check Pump resonance (E31)
+  // Check Pump resonance (E31): if player pumped 7+ times, trigger E31 if E31 is undiscovered
+  // (except in razor-edge 95..100m Zone E if that Zone E band is still undiscovered!)
   if (telemetry.brakePressCount >= 7) {
-    if (!discoveredIds.has('E31') || bandAlreadyFound) {
+    if (!discoveredIds.has('E31') && (d < 95.0 || bandAlreadyFound)) {
+      return EVENTS_BY_ID['E31'];
+    }
+    if (bandAlreadyFound && telemetry.brakePressCount >= 9) {
       return EVENTS_BY_ID['E31'];
     }
   }
 
-  // Check Tire Fire Rocket (E32)
+  // Check Tire Fire Rocket (E32): require full high-speed continuous lockup (>= 148 km/h & tireHeat >= 0.98)
+  // AND prioritize any UNDISCOVERED distance-band event first so stopping at a new meter zone plays that zone's event!
   if (
-    telemetry.maxTireHeat >= 0.92 &&
+    telemetry.maxTireHeat >= 0.98 &&
     telemetry.brakePressCount === 1 &&
-    telemetry.peakSpeedKmh >= 122
+    telemetry.peakSpeedKmh >= 148
   ) {
-    if (!discoveredIds.has('E32') || bandAlreadyFound) {
+    if (!discoveredIds.has('E32') && bandAlreadyFound) {
+      return EVENTS_BY_ID['E32'];
+    }
+    if (!discoveredIds.has('E32') && d >= 55.0 && d < 90.0) {
       return EVENTS_BY_ID['E32'];
     }
   }

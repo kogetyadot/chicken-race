@@ -276,9 +276,9 @@ function createE04Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
         // Exact g = 18.0 ballistic arc to soar cleanly past z = 106m from startPos.z (~12m)
-        const vy = 29.0;
+        const vy = 29.8;
         const vz = calcChasmArcVz(startPos.z, vy, 118.0);
-        ctx.car.setPosition(startPos.x, 2.2, startPos.z + 0.5);
+        ctx.car.setPosition(startPos.x, 0.45, startPos.z + 0.15);
         ctx.car.setVelocity(0, vy, vz);
         ctx.car.setAngularVelocity(-2.6, 0.6, 0.4);
 
@@ -361,8 +361,8 @@ function createE05Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
         ctx.car.triggerCarBreakapart(0.85);
-        ctx.car.setPosition(carPos.x, 1.4, carPos.z + 0.4);
-        ctx.car.setVelocity(0, 27.5, calcChasmArcVz(carPos.z, 27.5, 118.0));
+        ctx.car.setPosition(carPos.x, 0.45, carPos.z + 0.15);
+        ctx.car.setVelocity(0, 28.2, calcChasmArcVz(carPos.z, 28.2, 118.0));
         ctx.car.setAngularVelocity(3.2, 0.8, 1.1);
 
         ctx.playSound('explosion_boom', 0.95, 1.0);
@@ -536,8 +536,8 @@ function createE07Handler(): EventScriptHandler {
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
         ctx.car.triggerCarBreakapart(0.9);
-        ctx.car.setPosition(startPos.x, 1.5, startPos.z + 0.8);
-        ctx.car.setVelocity(1.8, 27.5, calcChasmArcVz(startPos.z, 27.5, 118.0));
+        ctx.car.setPosition(startPos.x, 0.45, startPos.z + 0.2);
+        ctx.car.setVelocity(1.8, 28.2, calcChasmArcVz(startPos.z, 28.2, 118.0));
         ctx.car.setAngularVelocity(3.0, 2.4, -1.8);
 
         ctx.playSound('car_crash_heavy', 0.9, 1.0);
