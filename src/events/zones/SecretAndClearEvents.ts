@@ -56,20 +56,23 @@ function createE29Handler(): EventScriptHandler {
       if (elapsed < 1.15) {
         const k = easeInQuad(elapsed / 1.15);
         const cz = lerp(startPos.z, 0.6, k);
-        const cx = lerp(startPos.x, 0, k);
+        const cx = lerp(startPos.x, 0, Math.min(1, elapsed / 0.45));
         ctx.car.setPosition(cx, 0.0, cz);
+        ctx.car.setRotationEuler(-0.02, 0, 0);
         ctx.world.emitBurst('smoke', new THREE.Vector3(cx, 0.3, cz + 1.5), 3);
       } else if (elapsed < 1.32) {
         const comp = (elapsed - 1.15) / 0.17;
         bumper.coils.scale.z = lerp(1.0, 0.28, comp);
         ctx.car.setPosition(0, 0.0, lerp(0.6, -0.4, comp));
+        ctx.car.setRotationEuler(-0.03 * comp, 0, 0);
       } else if (!catapulted) {
         catapulted = true;
         bumper.coils.scale.z = 1.45;
+        ctx.car.setRotationEuler(0, 0, 0);
         ctx.car.setKinematicMode(false);
         ctx.car.setPosition(0, 0.45, 0.0);
-        ctx.car.setVelocity(0, 29.8, calcChasmArcVz(0.0, 29.8, 118.0));
-        ctx.car.setAngularVelocity(-3.2, 0.4, 0.3);
+        ctx.car.setVelocity(0, 30.5, calcChasmArcVz(0.0, 30.5, 120.0));
+        ctx.car.setAngularVelocity(-2.8, 0, 0);
 
         ctx.playSound('spring_boing', 0.9, 1.0);
         ctx.addScreenShake(0.92);

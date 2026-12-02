@@ -38,13 +38,19 @@ export function isCarPlunged(ctx: EventExecutionContext): boolean {
   );
 }
 
-/** Exact ballistic forward speed under Rapier g = 18.0 so an airborne launch clears z = 105m and plunges into z ~ 118m chasm */
+/** Exact ballistic forward speed under Rapier g = 18.0 + linearDamping = 0.14 so airborne launches clear z = 108m in one clean arc without touching the road */
 export function calcChasmArcVz(startZ: number, vy: number, targetZ = 118.0): number {
   const g = 18.0;
-  const tAboveRoad = (vy + Math.sqrt(vy * vy + 2 * g * 1.6)) / g;
-  const minClearRoadVz = (106.0 - startZ) / (tAboveRoad * 0.9);
-  const flightTime = (vy + Math.sqrt(vy * vy + 2 * g * 14.0)) / g;
-  return Math.max(16.0, minClearRoadVz, (targetZ - startZ) / flightTime);
+  const damping = 0.14;
+  // Account for linearDamping shortening vertical hangtime above y = 0 road deck
+  const rawAboveRoad = (2 * vy) / g;
+  const dampedAboveRoad = rawAboveRoad * Math.max(0.78, 1 - (damping * vy) / (1.8 * g));
+  const effAbove = (1 - Math.exp(-damping * dampedAboveRoad)) / damping;
+  const minClearRoadVz = (108.5 - startZ) / Math.max(0.5, effAbove);
+
+  const rawFlight = ((vy + Math.sqrt(vy * vy + 2 * g * 14.5)) / g) * 0.88;
+  const effFlight = (1 - Math.exp(-damping * rawFlight)) / damping;
+  return Math.min(62.0, Math.max(18.0, minClearRoadVz, (targetZ - startZ) / Math.max(0.5, effFlight)));
 }
 
 /**
