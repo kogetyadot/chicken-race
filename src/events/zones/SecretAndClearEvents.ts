@@ -237,7 +237,12 @@ function createE32Handler(): EventScriptHandler {
       ctx.car.setCarVisualEffect('tire_fire', 1.0);
       ctx.car.setDriverPose('panic');
       ctx.showCallout('タイヤ温度 999℃ 突破！！', 'リアタイヤがロケット着火寸前！', 'danger');
-      ctx.setCamera({ mode: 'brake_closeup', fov: 56 });
+      ctx.setCamera({
+        mode: 'event_low_angle',
+        positionOffset: new THREE.Vector3(3.4, 1.35, -4.6),
+        lookOffset: new THREE.Vector3(0, 0.65, 0.8),
+        fov: 54,
+      });
     },
     update(dt, elapsed, ctx): EventScriptResult {
       const carPos = ctx.car.getPosition(_p);

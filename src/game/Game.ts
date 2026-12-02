@@ -316,10 +316,8 @@ export class Game {
     this.sound.updateVehicleAudio(snap, true);
 
     this.cameraController.setDirective({ mode: 'countdown_hero', fov: 52 });
-    if (quickRetry) {
-      this.physics.getPosition(this.tmpCarPos);
-      this.cameraController.snapToTarget(this.tmpCarPos, 0, 0.75);
-    }
+    this.physics.getPosition(this.tmpCarPos);
+    this.cameraController.snapToTarget(this.tmpCarPos, 0, quickRetry ? 0.75 : 0);
   }
 
   private handleBrakePressEdge(): void {
@@ -602,10 +600,13 @@ export class Game {
       case 'true_clear_landed':
       case 'result': {
         const snap = this.physics.stepPhysics(dt);
+        this.physics.getPosition(this.tmpCarPos);
         if (this.activeEvent?.isTrueClear) {
           this.world.setMiracleLandingCelebration(true, performance.now() * 0.001);
+        } else if (this.phase === 'result') {
+          this.tmpCarPos.y = Math.max(-24.0, this.tmpCarPos.y);
+          this.tmpCarPos.z = Math.min(124.0, this.tmpCarPos.z);
         }
-        this.physics.getPosition(this.tmpCarPos);
         this.cameraController.update(dt, this.tmpCarPos, snap.speedMs, 1);
         break;
       }

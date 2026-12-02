@@ -62,6 +62,7 @@ export class CanyonWorld implements IWorldEventHooks {
   private readonly mainRoadSurfaceGroup = new THREE.Group();
   private readonly cliffSlabGroup = new THREE.Group();
   private readonly startArchPivot = new THREE.Group();
+  private readonly startArchBannerGroup = new THREE.Group();
 
   private conveyorOverlayMesh!: THREE.Mesh;
   private iceOverlayMesh!: THREE.Mesh;
@@ -186,6 +187,9 @@ export class CanyonWorld implements IWorldEventHooks {
   public setStartArchTip(angleRad: number): void {
     // Positive rotation.x tips the z=0 gantry forward onto the +Z road like a croquet mallet!
     this.startArchPivot.rotation.x = angleRad;
+    // Slide overhead banner down the gantry rails when tipping forward so it smashes squarely onto the car at z ~ 0.5..2.5m!
+    const slideT = angleRad > 0.02 ? Math.min(1, (angleRad - 0.02) / 0.85) : 0;
+    this.startArchBannerGroup.position.y = -5.1 * slideT;
   }
 
   public setRoadSurfaceVisible(visible: boolean): void {
@@ -240,6 +244,7 @@ export class CanyonWorld implements IWorldEventHooks {
 
     this.mainRoadSurfaceGroup.visible = true;
     this.startArchPivot.rotation.set(0, 0, 0);
+    this.startArchBannerGroup.position.set(0, 0, 0);
 
     this.conveyorActive = false;
     this.conveyorSpeed = 0;
@@ -835,22 +840,21 @@ export class CanyonWorld implements IWorldEventHooks {
   }
 
   private buildRoadsideKit(): void {
-    // 1. Start-Line Gantry Arch at `z = 0.0m` (pivots around `(0, 0, 0)` for `E33` croquet slam!)
+    // 1. Start-Line Gantry Arch at `z = 0.0m` — 8.6m tall with 6.55m clear sky opening underneath so
+    // the overhead banner NEVER blocks the countdown or chase camera on desktop or mobile!
     this.startArchPivot.position.set(0, 0, 0);
+    this.startArchBannerGroup.position.set(0, 0, 0);
 
     const trussGeos: THREE.BufferGeometry[] = [];
     const padGeos: THREE.BufferGeometry[] = [];
-    for (const sx of [-5.1, 5.1]) {
-      const tg = new THREE.BoxGeometry(0.52, 5.8, 0.52);
-      tg.translate(sx, 2.9, 0);
+    for (const sx of [-6.35, 6.35]) {
+      const tg = new THREE.BoxGeometry(0.52, 8.6, 0.52);
+      tg.translate(sx, 4.3, 0);
       trussGeos.push(tg);
-      const pg = new THREE.BoxGeometry(1.0, 0.28, 1.0);
+      const pg = new THREE.BoxGeometry(1.1, 0.28, 1.1);
       pg.translate(sx, 0.14, 0);
       padGeos.push(pg);
     }
-    const beamG = new THREE.BoxGeometry(11.0, 0.48, 0.52);
-    beamG.translate(0, 5.65, 0);
-    trussGeos.push(beamG);
 
     const mergedTruss = new THREE.Mesh(
       this.trackGeo(mergeGeometries(trussGeos, false)!),
@@ -866,32 +870,40 @@ export class CanyonWorld implements IWorldEventHooks {
     padGeos.forEach((g) => g.dispose());
     this.startArchPivot.add(mergedTruss, mergedPads);
 
+    const topBeam = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(13.4, 0.46, 0.52)),
+      this.materials.gantryTrussRed
+    );
+    topBeam.position.set(0, 8.45, 0);
+    topBeam.castShadow = true;
+
     const bannerBoard = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(9.6, 1.55, 0.14)),
+      this.trackGeo(new THREE.BoxGeometry(9.8, 1.48, 0.14)),
       this.materials.gantryBannerMat
     );
-    bannerBoard.position.set(0, 4.75, 0);
+    bannerBoard.position.set(0, 7.6, 0);
     bannerBoard.castShadow = true;
-    this.startArchPivot.add(bannerBoard);
+    this.startArchBannerGroup.add(topBeam, bannerBoard);
 
-    // 5 overhead race signal lamp pods & bulbs merged into 2 meshes
+    // 5 overhead race signal lamp pods & bulbs merged into 2 meshes (clear above y = 6.45m!)
     const podGeos: THREE.BufferGeometry[] = [];
     const bulbGeos: THREE.BufferGeometry[] = [];
     for (const lx of [-2.2, -1.1, 0, 1.1, 2.2]) {
-      const podG = new THREE.BoxGeometry(0.36, 0.42, 0.28);
-      podG.translate(lx, 3.72, -0.05);
+      const podG = new THREE.BoxGeometry(0.36, 0.4, 0.28);
+      podG.translate(lx, 6.62, -0.05);
       podGeos.push(podG);
       const bulbG = new THREE.SphereGeometry(0.12, 10, 8);
-      bulbG.translate(lx, 3.72, -0.18);
+      bulbG.translate(lx, 6.62, -0.18);
       bulbGeos.push(bulbG);
     }
-    this.startArchPivot.add(
+    this.startArchBannerGroup.add(
       new THREE.Mesh(this.trackGeo(mergeGeometries(podGeos, false)!), this.materials.carDarkTrim),
       new THREE.Mesh(this.trackGeo(mergeGeometries(bulbGeos, false)!), this.materials.headlightGlow)
     );
     podGeos.forEach((g) => g.dispose());
     bulbGeos.forEach((g) => g.dispose());
 
+    this.startArchPivot.add(this.startArchBannerGroup);
     this.roadTiltContent.add(this.startArchPivot);
 
     // 2. Steel W-Beam Guardrails (`z = -16m .. 92m`, ending 8m BEFORE the cliff so 92..100m is exposed!)
