@@ -740,6 +740,44 @@ export function createCanyonTongueAndEyes(): {
   return { root, segments, eyes };
 }
 
+let sharedBlobShadowMat: THREE.MeshBasicMaterial | null = null;
+
+function getSharedBlobShadowMaterial(): THREE.MeshBasicMaterial {
+  if (sharedBlobShadowMat) return sharedBlobShadowMat;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(10, 8, 6, 0.78)');
+    grad.addColorStop(0.55, 'rgba(12, 9, 7, 0.42)');
+    grad.addColorStop(1.0, 'rgba(12, 9, 7, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  sharedBlobShadowMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  return sharedBlobShadowMat;
+}
+
+export function createContactShadowBlob(diameter: number): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(diameter, diameter);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, getSharedBlobShadowMaterial());
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
 export function createBowlingPin(): THREE.Group {
   const g = new THREE.Group();
   const pts = [
@@ -757,12 +795,16 @@ export function createBowlingPin(): THREE.Group {
     stdMat('pin_white', 0xf8fafc, 0.22, 0.08)
   );
   body.position.y = -1.75;
+  body.castShadow = true;
   const stripeMat = stdMat('pin_red', 0xef4444, 0.25, 0.1);
   const s1 = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.38, 0.16, 16), stripeMat);
   s1.position.y = 2.45 - 1.75;
   const s2 = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.39, 0.16, 16), stripeMat);
   s2.position.y = 2.72 - 1.75;
-  g.add(body, s1, s2);
+
+  const pinShadow = createContactShadowBlob(2.1);
+  pinShadow.position.y = -1.72;
+  g.add(body, s1, s2, pinShadow);
   return g;
 }
 
@@ -772,6 +814,7 @@ export function createBowlingBall(radius = 2.5): THREE.Group {
     new THREE.SphereGeometry(radius, 24, 20),
     stdMat('bowl_black', 0x111827, 0.12, 0.45)
   );
+  ball.castShadow = true;
   const holeMat = stdMat('bowl_hole', 0x030712, 0.9, 0.0);
   for (const [hx, hy] of [
     [-0.35, 0.4],

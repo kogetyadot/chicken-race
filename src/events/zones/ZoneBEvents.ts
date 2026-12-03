@@ -6,6 +6,7 @@ import {
   clamp,
   createBowlingBall,
   createBowlingPin,
+  createContactShadowBlob,
   createBulldozer,
   createCanyonTongueAndEyes,
   createDustDevil,
@@ -406,6 +407,7 @@ function createE12Handler(): EventScriptHandler {
 // E13: 断崖ボウリング・ストライク
 function createE13Handler(): EventScriptHandler {
   let ball: THREE.Group | null = null;
+  let ballShadow: THREE.Mesh | null = null;
   let pins: { mesh: THREE.Group; targetY: number; x: number; z: number }[] = [];
   let startPos = new THREE.Vector3();
   let ballLaunched = false;
@@ -415,6 +417,8 @@ function createE13Handler(): EventScriptHandler {
   return {
     start(ctx) {
       pins = [];
+      ball = null;
+      ballShadow = null;
       ballLaunched = false;
       strikePlayed = false;
       plungeCam = false;
@@ -475,6 +479,9 @@ function createE13Handler(): EventScriptHandler {
 
         ball = createBowlingBall(2.6);
         ctx.eventGroup.add(ball);
+        ballShadow = createContactShadowBlob(6.2);
+        ballShadow.position.set(startPos.x, 0.025, startPos.z - 22);
+        ctx.eventGroup.add(ballShadow);
         ctx.car.spawnDynamicProp({
           mesh: ball,
           shape: 'sphere',
@@ -492,6 +499,14 @@ function createE13Handler(): EventScriptHandler {
           lookOffset: new THREE.Vector3(0, 1.4, 4.0),
           fov: 56,
         });
+      }
+
+      if (ball && ballShadow) {
+        const onRoad = ball.position.z <= 100.5 && ball.position.y < 5.5;
+        ballShadow.visible = onRoad;
+        if (onRoad) {
+          ballShadow.position.set(ball.position.x, 0.025, ball.position.z);
+        }
       }
 
       const ballContact =

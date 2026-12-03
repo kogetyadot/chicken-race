@@ -77,7 +77,7 @@ export class ProceduralTextures {
     // 1. External textures initialized immediately with rich stylized fallbacks
     const rockFallback = this.buildFallbackCanyonRockCanvas();
     this.canyonRock = this.createUpgradableTexture(rockFallback, aniso, true, 4, 4);
-    this.canyonRockCliff = this.createUpgradableTexture(rockFallback, aniso, true, 3.5, 5.5);
+    this.canyonRockCliff = this.createUpgradableTexture(rockFallback, aniso, true, 1, 1);
 
     const groundFallback = this.buildFallbackDesertGroundCanvas();
     this.desertGround = this.createUpgradableTexture(groundFallback, aniso, true, 18, 18);
@@ -287,23 +287,36 @@ export class ProceduralTextures {
     ctx.fillStyle = groundGrad;
     ctx.fillRect(0, 320, 1024, 192);
 
-    // Distant monument silhouettes
-    const mesas = [
-      [40, 200, 150, 130],
-      [250, 245, 110, 85],
-      [480, 260, 95, 70],
-      [690, 238, 130, 92],
-      [860, 190, 155, 140],
+    // Softly hazed distant stratified canyon ridges (blends seamlessly with 3D mesas)
+    const ridges = [
+      [20, 225, 190, 105],
+      [240, 255, 150, 75],
+      [430, 268, 165, 62],
+      [645, 248, 175, 82],
+      [840, 215, 185, 115],
     ];
-    ctx.fillStyle = '#C95C31';
-    for (const [mx, my, mw, mh] of mesas) {
+    for (const [mx, my, mw, mh] of ridges) {
+      const mGrad = ctx.createLinearGradient(0, my, 0, my + mh);
+      mGrad.addColorStop(0.0, '#E69F70');
+      mGrad.addColorStop(0.32, '#CF764A');
+      mGrad.addColorStop(0.65, '#DE8F60');
+      mGrad.addColorStop(1.0, '#E8A87A');
+      ctx.fillStyle = mGrad;
       ctx.beginPath();
-      ctx.moveTo(mx - 25, my + mh);
-      ctx.lineTo(mx, my);
-      ctx.lineTo(mx + mw, my);
-      ctx.lineTo(mx + mw + 25, my + mh);
+      ctx.moveTo(mx - 34, my + mh);
+      ctx.lineTo(mx - 6, my + mh * 0.35);
+      ctx.lineTo(mx + 12, my);
+      ctx.lineTo(mx + mw - 14, my);
+      ctx.lineTo(mx + mw + 8, my + mh * 0.38);
+      ctx.lineTo(mx + mw + 36, my + mh);
       ctx.closePath();
       ctx.fill();
+
+      // Subtle horizontal strata bands
+      ctx.fillStyle = 'rgba(255, 224, 188, 0.22)';
+      ctx.fillRect(mx + 4, my + mh * 0.22, mw - 8, 5);
+      ctx.fillStyle = 'rgba(138, 56, 28, 0.2)';
+      ctx.fillRect(mx - 8, my + mh * 0.55, mw + 16, 7);
     }
     return canvas;
   }
@@ -700,11 +713,11 @@ export class ProceduralTextures {
     return this.registerCanvasTexture(canvas, anisotropy);
   }
 
-  private buildDistanceSignAtlasTexture(anisotropy: number): THREE.CanvasTexture {
+  private buildDistanceSignAtlasTexture(maxAnisotropy: number): THREE.CanvasTexture {
     const cols = 2;
     const rows = 5;
-    const cellW = 512;
-    const cellH = 160;
+    const cellW = 1024;
+    const cellH = 320;
     const [canvas, ctx] = this.createCanvas(cols * cellW, rows * cellH);
 
     DISTANCE_SIGN_IDS.forEach((id, idx) => {
@@ -728,43 +741,54 @@ export class ProceduralTextures {
         ctx.fillStyle = '#18181B';
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#FACC15';
-        for (let x = -40; x < w + 40; x += 36) {
+        for (let x = -80; x < w + 80; x += 72) {
           ctx.beginPath();
           ctx.moveTo(x, 0);
-          ctx.lineTo(x + 18, 0);
-          ctx.lineTo(x - 10, h);
-          ctx.lineTo(x - 28, h);
+          ctx.lineTo(x + 36, 0);
+          ctx.lineTo(x - 20, h);
+          ctx.lineTo(x - 56, h);
           ctx.closePath();
           ctx.fill();
         }
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(18, 18, w - 36, h - 36);
+        ctx.fillRect(34, 32, w - 68, h - 64);
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 5;
-        ctx.strokeRect(22, 22, w - 44, h - 44);
+        ctx.lineWidth = 10;
+        ctx.strokeRect(42, 40, w - 84, h - 80);
 
-        ctx.fillStyle = '#FDE047';
-        ctx.font = '900 44px Impact, "Arial Black", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('! DANGER !', w / 2, 58);
+        ctx.lineJoin = 'round';
 
+        ctx.font = '900 96px "Arial Black", Impact, sans-serif';
+        ctx.strokeStyle = '#18181B';
+        ctx.lineWidth = 12;
+        ctx.strokeText('! DANGER !', w / 2, 114);
+        ctx.fillStyle = '#FDE047';
+        ctx.fillText('! DANGER !', w / 2, 114);
+
+        ctx.font = '900 112px "Arial Black", Impact, sans-serif';
+        ctx.strokeStyle = '#18181B';
+        ctx.lineWidth = 14;
+        ctx.strokeText('CLIFF 100m', w / 2, 224);
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 48px Impact, "Arial Black", sans-serif';
-        ctx.fillText('CLIFF 100m', w / 2, 112);
+        ctx.fillText('CLIFF 100m', w / 2, 224);
       } else {
         let bg = '#15803D';
         let fg = '#FFFFFF';
+        let strokeCol = '#052E16';
         let border = '#FFFFFF';
         let subLabel = 'REMAIN ' + (100 - meters) + 'm';
         if (meters >= 90) {
           bg = '#DC2626';
           fg = '#FEF08A';
+          strokeCol = '#450A0A';
           border = '#FACC15';
           subLabel = 'BRAKE NOW!!';
         } else if (meters >= 60) {
           bg = '#F59E0B';
           fg = '#18181B';
+          strokeCol = '#FEF3C7';
           border = '#18181B';
           subLabel = 'CLIFF ' + (100 - meters) + 'm';
         }
@@ -772,22 +796,46 @@ export class ProceduralTextures {
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, w, h);
         ctx.strokeStyle = border;
-        ctx.lineWidth = 10;
-        ctx.strokeRect(10, 10, w - 20, h - 20);
+        ctx.lineWidth = 20;
+        ctx.strokeRect(18, 18, w - 36, h - 36);
 
-        ctx.fillStyle = fg;
-        ctx.font = '900 78px Impact, "Arial Black", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(id, w / 2, 68);
+        ctx.lineJoin = 'round';
 
-        ctx.font = '900 28px "Arial Black", sans-serif';
-        ctx.fillText(subLabel, w / 2, 128);
+        // Main distance readout (~52% cell height)
+        ctx.font = '900 168px "Arial Black", Impact, sans-serif';
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = meters >= 60 && meters < 90 ? 8 : 14;
+        ctx.strokeText(id, w / 2, 126);
+        ctx.fillStyle = fg;
+        ctx.fillText(id, w / 2, 126);
+
+        // Bold subtitle (~25% cell height)
+        ctx.font = '900 82px "Arial Black", sans-serif';
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = meters >= 60 && meters < 90 ? 5 : 10;
+        ctx.strokeText(subLabel, w / 2, 250);
+        ctx.fillStyle = fg;
+        ctx.fillText(subLabel, w / 2, 250);
       }
 
       ctx.restore();
     });
 
-    return this.registerCanvasTexture(canvas, anisotropy);
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 ||
+        (typeof window.matchMedia === 'function' &&
+          window.matchMedia('(pointer: coarse)').matches));
+    const signAniso = Math.max(1, Math.min(isMobile ? 4 : 8, maxAnisotropy));
+
+    const tex = this.registerCanvasTexture(canvas, signAniso);
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = signAniso;
+    tex.needsUpdate = true;
+    return tex;
   }
 }

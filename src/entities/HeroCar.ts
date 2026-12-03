@@ -84,6 +84,10 @@ export class HeroCar {
   private wheelSpinAngle = 0;
   private animTime = 0;
 
+  private contactShadowMesh!: THREE.Mesh;
+  private contactShadowMat!: THREE.MeshBasicMaterial;
+  private contactShadowTex!: THREE.CanvasTexture;
+
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
 
   constructor(private readonly materials: MaterialLibrary) {
@@ -94,6 +98,7 @@ export class HeroCar {
     this.buildSculptedChassis();
     this.buildCockpitAndDriver();
     this.buildVisualEffectProps();
+    this.buildContactBlobShadow();
     this.setupWorldAnchors();
     this.optimizeStaticChassisMeshes();
 
@@ -281,8 +286,13 @@ export class HeroCar {
     this.chassisGroup.position.set(0, 0, 0);
     this.chassisGroup.rotation.set(0, 0, 0);
     this.seatPivot.rotation.set(0, 0, 0);
-    this.materials.brakeLight.emissiveIntensity = 0.45;
+    this.materials.brakeLight.emissiveIntensity = 0.35;
     this.materials.reverseLight.emissiveIntensity = 0.0;
+    if (this.contactShadowMesh && this.contactShadowMat) {
+      this.contactShadowMesh.visible = true;
+      this.contactShadowMesh.position.set(0, 0.025, 0);
+      this.contactShadowMat.opacity = 0.62;
+    }
   }
 
   public updateVisuals(dt: number, state: HeroCarVisualInput): void {
@@ -316,9 +326,9 @@ export class HeroCar {
     this.blowerScoopGroup.rotation.z =
       Math.sin(this.animTime * 48) * (0.01 + state.rpmNormalized * 0.025);
 
-    // 2. Brake & Reverse lights
-    this.materials.brakeLight.emissiveIntensity = state.isBraking ? 4.2 : 0.45;
-    this.materials.reverseLight.emissiveIntensity = state.isReversing ? 2.8 : 0.0;
+    // 2. Brake & Reverse lights (crisp 0.35 -> 3.2 emissive pop on braking)
+    this.materials.brakeLight.emissiveIntensity = state.isBraking ? 3.2 : 0.35;
+    this.materials.reverseLight.emissiveIntensity = state.isReversing ? 3.0 : 0.0;
 
     // 3. Wheel spin (locks up visually when tires lock!) & front steering
     if (!state.isLockedUp) {
@@ -338,6 +348,22 @@ export class HeroCar {
 
     // 5. Special FX animation
     this.updateEffectAttachments();
+
+    // 6. Grounded contact blob shadow (tracks road at y=0.025m, fades smoothly when airborne/falling)
+    if (this.contactShadowMesh && this.contactShadowMat) {
+      const carY = this.root.position.y;
+      const carZ = this.root.position.z;
+      const overRoad = carZ <= 100.6 && carY > -0.6 && carY < 1.8;
+      if (!overRoad) {
+        this.contactShadowMesh.visible = false;
+      } else {
+        const heightAboveRoad = Math.max(0, carY);
+        const fade = heightAboveRoad <= 0.25 ? 1 : Math.max(0, 1 - (heightAboveRoad - 0.25) / 1.35);
+        this.contactShadowMesh.visible = fade > 0.02;
+        this.contactShadowMat.opacity = 0.62 * fade;
+        this.contactShadowMesh.position.y = Math.max(-0.5, 0.025 - carY);
+      }
+    }
   }
 
   public dispose(): void {
@@ -345,6 +371,41 @@ export class HeroCar {
       geo.dispose();
     }
     this.disposableGeometries.length = 0;
+    this.contactShadowMat?.dispose();
+    this.contactShadowTex?.dispose();
+  }
+
+  private buildContactBlobShadow(): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 14, 64, 64, 62);
+      grad.addColorStop(0.0, 'rgba(8, 6, 5, 0.92)');
+      grad.addColorStop(0.58, 'rgba(10, 7, 5, 0.56)');
+      grad.addColorStop(0.84, 'rgba(12, 9, 7, 0.18)');
+      grad.addColorStop(1.0, 'rgba(12, 9, 7, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    this.contactShadowTex = new THREE.CanvasTexture(canvas);
+    this.contactShadowTex.colorSpace = THREE.SRGBColorSpace;
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      map: this.contactShadowTex,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const shadowGeo = this.trackGeo(new THREE.PlaneGeometry(2.65, 4.95));
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.contactShadowMesh = new THREE.Mesh(shadowGeo, this.contactShadowMat);
+    this.contactShadowMesh.position.set(0, 0.025, 0);
+    this.contactShadowMesh.renderOrder = 1;
+    this.root.add(this.contactShadowMesh);
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
@@ -624,25 +685,25 @@ export class HeroCar {
     this.frontBumperPart.add(fBumperBar, fSplitter);
     this.chassisGroup.add(this.frontBumperPart);
 
-    // 5. Rear Tail Panel: Wide Glowing Brake Lights, Reverse Lamps, Chrome Bumper & Dual Exhausts
+    // 5. Rear Tail Panel: Full-width Black Garnish Strip, Distinct Glowing Brake Lamps, Smoked Reverse Lamps
     const tailPanel = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(1.68, 0.28, 0.08)),
+      this.trackGeo(new THREE.BoxGeometry(1.86, 0.29, 0.1)),
       this.materials.carDarkTrim
     );
-    tailPanel.position.set(0, 0.68, -2.09);
+    tailPanel.position.set(0, 0.69, -2.14);
     this.chassisGroup.add(tailPanel);
 
-    const brakeLensGeo = this.trackGeo(new THREE.BoxGeometry(0.56, 0.13, 0.06));
-    for (const bx of [-0.48, 0.48]) {
+    const brakeLensGeo = this.trackGeo(new THREE.BoxGeometry(0.56, 0.16, 0.08));
+    for (const bx of [-0.56, 0.56]) {
       const bLight = new THREE.Mesh(brakeLensGeo, this.materials.brakeLight);
-      bLight.position.set(bx, 0.69, -2.12);
+      bLight.position.set(bx, 0.69, -2.18);
       this.chassisGroup.add(bLight);
     }
 
-    const revLensGeo = this.trackGeo(new THREE.BoxGeometry(0.16, 0.1, 0.06));
+    const revLensGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.09, 0.05));
     for (const rx of [-0.12, 0.12]) {
       const rLight = new THREE.Mesh(revLensGeo, this.materials.reverseLight);
-      rLight.position.set(rx, 0.69, -2.125);
+      rLight.position.set(rx, 0.69, -2.175);
       this.chassisGroup.add(rLight);
     }
 

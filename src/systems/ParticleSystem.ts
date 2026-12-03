@@ -78,12 +78,12 @@ export class ParticleSystem {
     this.rng = rng;
     this.root.name = 'ParticleSystem';
 
-    // 1. Soft stylized low-poly puff geometry (smoke, dust, water, fire)
-    const puffGeo = new THREE.IcosahedronGeometry(0.5, 1);
+    // 1. Soft translucent puff geometry (smoke, dust, water, fire) — 1 draw call InstancedMesh
+    const puffGeo = new THREE.SphereGeometry(0.42, 12, 10);
     this.puffMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.44,
       depthWrite: false,
     });
     this.puffMesh = new THREE.InstancedMesh(puffGeo, this.puffMat, PUFF_CAPACITY);
@@ -342,19 +342,20 @@ export class ParticleSystem {
 
     const wheels = [leftWheelWorld, rightWheelWorld];
     for (const wp of wheels) {
-      const gray = randRange(this.rng, 0.88, 1.0);
+      const gray = randRange(this.rng, 0.9, 1.0);
+      const sideSign = wp.x >= 0 ? 1 : -1;
       this.spawnSlot('puff', {
-        px: wp.x + (this.rng() - 0.5) * 0.22,
-        py: wp.y + 0.14,
-        pz: wp.z - 0.2,
-        vx: (this.rng() - 0.5) * 1.8,
-        vy: randRange(this.rng, 0.8, 2.3),
-        vz: randRange(this.rng, -3.5, -0.6),
-        startScale: 0.26 + clamped * 0.24,
-        endScale: 0.95 + clamped * 1.15,
-        lifetime: randRange(this.rng, 0.38, 0.72),
-        gravity: 1.2,
-        drag: 2.5,
+        px: wp.x + sideSign * 0.14 + (this.rng() - 0.5) * 0.18,
+        py: wp.y + 0.12,
+        pz: wp.z - 0.48,
+        vx: sideSign * randRange(this.rng, 0.35, 1.25) + (this.rng() - 0.5) * 0.7,
+        vy: randRange(this.rng, 0.75, 1.9),
+        vz: randRange(this.rng, -4.6, -1.6),
+        startScale: 0.2 + clamped * 0.16,
+        endScale: 0.68 + clamped * 0.62,
+        lifetime: randRange(this.rng, 0.34, 0.62),
+        gravity: 1.0,
+        drag: 2.8,
         bounce: 0,
         r: gray,
         g: gray,

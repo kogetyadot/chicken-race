@@ -105,22 +105,23 @@ export class CameraController {
 
     switch (this.mode) {
       case 'title_orbit': {
-        // Car sits at z = 6.8m (well ahead of z = 0 start gantry); camera stays at z > 0.6m cleanly in front of gantry!
-        const baseAngle = isPortrait ? 0.22 : 0.36;
-        const sway = Math.sin(this.orbitTime * 0.38) * (isPortrait ? 0.13 : 0.24);
+        // Car sits at z = 6.8m (well ahead of z = 0 start gantry); frame car cleanly in the upper-center
+        // so the bottom title action buttons have 0px overlap with the hero car silhouette!
+        const baseAngle = isPortrait ? 0.22 : 0.46;
+        const sway = Math.sin(this.orbitTime * 0.38) * (isPortrait ? 0.12 : 0.16);
         const angle = baseAngle + sway;
-        const dist = isPortrait ? 6.2 : 6.0;
+        const dist = isPortrait ? 6.4 : 6.7;
         this.desiredOffset.set(
           Math.sin(angle) * dist,
-          (isPortrait ? 2.35 : 2.1) + Math.sin(this.orbitTime * 0.55) * 0.12,
+          (isPortrait ? 2.55 : 2.45) + Math.sin(this.orbitTime * 0.55) * 0.1,
           -Math.cos(angle) * dist
         );
         this.desiredLookOffset.set(
-          isPortrait ? 0.15 : 0.28,
-          isPortrait ? 0.95 : 1.05,
-          isPortrait ? 4.6 : 11.5
+          isPortrait ? 0.1 : -0.45,
+          isPortrait ? 0.55 : 0.32,
+          isPortrait ? 4.2 : 6.8
         );
-        this.targetFov = isPortrait ? 54 : 50;
+        this.targetFov = isPortrait ? 54 : 48;
         break;
       }
 

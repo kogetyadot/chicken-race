@@ -70,6 +70,7 @@ export class CanyonWorld implements IWorldEventHooks {
 
   private conveyorOverlayMesh!: THREE.Mesh;
   private iceOverlayMesh!: THREE.Mesh;
+  private utilityPolesMesh: THREE.Mesh | null = null;
 
   // Animated environment elements
   private cloudInstMesh!: THREE.InstancedMesh;
@@ -441,24 +442,41 @@ export class CanyonWorld implements IWorldEventHooks {
       this.root.add(this.hemiLight);
 
       this.sunLight = new THREE.DirectionalLight(0xfff5dc, 2.35);
-      this.sunLight.position.set(55, 92, 25);
+      this.sunLight.position.set(28, 48, -14);
       this.sunLight.castShadow = true;
       const defaultMapSize = typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048;
       this.sunLight.shadow.mapSize.set(defaultMapSize, defaultMapSize);
-      this.sunLight.shadow.camera.near = 10;
-      this.sunLight.shadow.camera.far = 260;
-      this.sunLight.shadow.camera.left = -45;
-      this.sunLight.shadow.camera.right = 45;
-      this.sunLight.shadow.camera.top = 95;
-      this.sunLight.shadow.camera.bottom = -85;
-      this.sunLight.shadow.bias = -0.0004;
-      this.sunLight.target.position.set(0, -4, 58);
+      this.sunLight.shadow.camera.near = 6;
+      this.sunLight.shadow.camera.far = 140;
+      this.sunLight.shadow.camera.left = -16;
+      this.sunLight.shadow.camera.right = 16;
+      this.sunLight.shadow.camera.top = 22;
+      this.sunLight.shadow.camera.bottom = -22;
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.04;
+      this.sunLight.target.position.set(0, 0, 12);
       this.root.add(this.sunLight, this.sunLight.target);
 
       // Warm canyon bounce rim light from the sunlit red-rock chasm
       const canyonRim = new THREE.DirectionalLight(0xff9e5e, 0.58);
       canyonRim.position.set(-48, 24, 140);
       this.root.add(canyonRim);
+    }
+  }
+
+  /** Keeps directional shadow frustum tightly focused around the player's car & active event props. */
+  public updateShadowFocus(carZ: number): void {
+    if (!this.sunLight) return;
+    const focusZ = Math.max(-4, Math.min(176, carZ + 4));
+    this.sunLight.target.position.set(0, 0, focusZ);
+    this.sunLight.position.set(28, 48, focusZ - 26);
+    this.sunLight.target.updateMatrixWorld();
+  }
+
+  /** Hides roadside utility poles during event camera closeups/3-4 shots to prevent foreground occlusion. */
+  public setEventCameraClearance(active: boolean): void {
+    if (this.utilityPolesMesh) {
+      this.utilityPolesMesh.visible = !active;
     }
   }
 
@@ -666,6 +684,10 @@ export class CanyonWorld implements IWorldEventHooks {
       [56, 328, 26, 82, 14],
       [-115, -18, 30, 74, 15],
       [118, -12, 32, 76, 16],
+      // Distant Monument Valley centerpiece & flanking buttes straight ahead beyond the chasm
+      [0, 388, 58, 126, 17],
+      [-58, 364, 34, 96, 18],
+      [62, 372, 36, 100, 19],
     ];
 
     const tier1Geos: THREE.BufferGeometry[] = [];
@@ -712,18 +734,66 @@ export class CanyonWorld implements IWorldEventHooks {
     this.root.add(mesaGroup);
   }
 
+  /** Scales BoxGeometry UVs proportionally to each face's real-world meter dimensions (prevents side-wall UV stretch). */
+  private normalizeBoxUvs(
+    geo: THREE.BoxGeometry,
+    width: number,
+    height: number,
+    depth: number,
+    tileMeters = 9.0
+  ): THREE.BoxGeometry {
+    const uv = geo.attributes.uv;
+    // BoxGeometry face order: +x (d x h), -x (d x h), +y (w x d), -y (w x d), +z (w x h), -z (w x h)
+    const faceDims: Array<[number, number]> = [
+      [depth, height],
+      [depth, height],
+      [width, depth],
+      [width, depth],
+      [width, height],
+      [width, height],
+    ];
+    for (let f = 0; f < 6; f++) {
+      const [fw, fh] = faceDims[f];
+      const su = fw / tileMeters;
+      const sv = fh / tileMeters;
+      const base = f * 4;
+      for (let v = 0; v < 4; v++) {
+        uv.setXY(base + v, uv.getX(base + v) * su, uv.getY(base + v) * sv);
+      }
+    }
+    uv.needsUpdate = true;
+    return geo;
+  }
+
   private buildMainHighwayMesa(): void {
     const upperPlateauDepth = 120; // z = -30 .. +90
-    const upperPlateauGeo = this.trackGeo(new THREE.BoxGeometry(36, 16, upperPlateauDepth));
-    const upperPlateau = new THREE.Mesh(upperPlateauGeo, this.materials.canyonRockCliffFace);
-    upperPlateau.position.set(0, -8.02, 30);
-    upperPlateau.receiveShadow = true;
-    this.root.add(upperPlateau);
+    const upperPlateauGeo = this.normalizeBoxUvs(
+      new THREE.BoxGeometry(36, 16, upperPlateauDepth),
+      36,
+      16,
+      upperPlateauDepth,
+      9.0
+    );
+    upperPlateauGeo.translate(0, -8.02, 30);
 
-    const lowerPrecipiceGeo = this.trackGeo(new THREE.BoxGeometry(40, 56, 130));
-    const lowerPrecipice = new THREE.Mesh(lowerPrecipiceGeo, this.materials.canyonRockCliffFace);
-    lowerPrecipice.position.set(0, -42.0, 35.0);
-    this.root.add(lowerPrecipice);
+    const lowerPrecipiceGeo = this.normalizeBoxUvs(
+      new THREE.BoxGeometry(40, 56, 130),
+      40,
+      56,
+      130,
+      11.0
+    );
+    lowerPrecipiceGeo.translate(0, -42.0, 35.0);
+
+    const mergedPlateauGeo = this.trackGeo(
+      mergeGeometries([upperPlateauGeo, lowerPrecipiceGeo], false)!
+    );
+    upperPlateauGeo.dispose();
+    lowerPrecipiceGeo.dispose();
+
+    const mergedPlateau = new THREE.Mesh(mergedPlateauGeo, this.materials.canyonRockCliffFace);
+    mergedPlateau.receiveShadow = true;
+    this.root.add(mergedPlateau);
 
     // Merged cliff buttresses (1 draw call instead of 4)
     const buttressPositions: Array<[number, number, number, number]> = [
@@ -841,11 +911,13 @@ export class CanyonWorld implements IWorldEventHooks {
 
     // Monumental 14m-deep overhanging red-rock cliff nose under z = 90..100m
     const cliffRockBlock = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(28.0, 14.0, 10.0)),
+      this.trackGeo(
+        this.normalizeBoxUvs(new THREE.BoxGeometry(28.0, 14.0, 10.0), 28.0, 14.0, 10.0, 8.0)
+      ),
       this.materials.canyonRockCliffFace
     );
     cliffRockBlock.position.set(0, -7.01, 5.0);
-    cliffRockBlock.castShadow = true;
+    cliffRockBlock.castShadow = false;
     cliffRockBlock.receiveShadow = true;
 
     this.cliffSlabGroup.add(cliffRoadMesh, mergedCliffShoulders, cliffRockBlock);
@@ -949,7 +1021,7 @@ export class CanyonWorld implements IWorldEventHooks {
       this.trackGeo(mergeGeometries(railBeamGeos, false)!),
       this.materials.guardrailSteel
     );
-    mergedRailBeams.castShadow = true;
+    mergedRailBeams.castShadow = false;
     railBeamGeos.forEach((g) => g.dispose());
     this.roadTiltContent.add(mergedRailBeams);
 
@@ -1099,18 +1171,19 @@ export class CanyonWorld implements IWorldEventHooks {
     // 4. Instanced Saguaro Cacti & Faceted Desert Boulders along the Mesa Wings
     this.buildInstancedFloraAndRocks();
 
-    // 5. Wooden Desert Utility Poles merged into 1 draw call
+    // 5. Wooden Desert Utility Poles merged into 1 draw call (set back at x=12.2m to keep event cameras unobstructed)
     const utilGeos: THREE.BufferGeometry[] = [];
     for (let uz = -12; uz <= 84; uz += 24) {
       const pg = new THREE.CylinderGeometry(0.11, 0.14, 6.4, 8);
-      pg.translate(7.8, 3.1, uz);
+      pg.translate(12.2, 3.1, uz);
       const ag = new THREE.BoxGeometry(1.7, 0.12, 0.12);
-      ag.translate(7.8, 5.9, uz);
+      ag.translate(12.2, 5.9, uz);
       utilGeos.push(pg, ag);
     }
     const mergedUtil = this.trackGeo(mergeGeometries(utilGeos, false)!);
     utilGeos.forEach((g) => g.dispose());
-    this.root.add(new THREE.Mesh(mergedUtil, this.materials.woodUtility));
+    this.utilityPolesMesh = new THREE.Mesh(mergedUtil, this.materials.woodUtility);
+    this.root.add(this.utilityPolesMesh);
   }
 
   private buildInstancedFloraAndRocks(): void {

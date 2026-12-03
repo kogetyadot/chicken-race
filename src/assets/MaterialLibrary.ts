@@ -434,19 +434,19 @@ export class MaterialLibrary {
 
     this.brakeLight = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0xb91c1c,
+        color: 0x991b1b,
         emissive: 0xff1a1a,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.35,
         roughness: 0.22,
       })
     );
 
     this.reverseLight = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0xe2e8f0,
+        color: 0x334155,
         emissive: 0xffffff,
         emissiveIntensity: 0.0,
-        roughness: 0.2,
+        roughness: 0.22,
       })
     );
 
@@ -532,8 +532,8 @@ export class MaterialLibrary {
     this.distanceSignAtlasMat = this.track(
       new THREE.MeshStandardMaterial({
         map: textures.distanceSignAtlas,
-        roughness: 0.45,
-        metalness: 0.12,
+        roughness: 0.65,
+        metalness: 0.05,
       })
     );
   }

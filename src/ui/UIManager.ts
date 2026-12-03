@@ -307,11 +307,13 @@ export class UIManager {
                 </div>
               </div>
               <div class="cr-heat-row">
-                <span class="cr-heat-label">TIRE HEAT</span>
-                <div class="cr-heat-track">
+                <div class="cr-heat-header">
+                  <span class="cr-heat-label">TIRE HEAT</span>
+                  <span class="cr-lock-badge is-hidden" id="cr-hud-lock-badge">LOCK!</span>
+                </div>
+                <div class="cr-heat-track" id="cr-hud-heat-track">
                   <div class="cr-heat-fill" id="cr-hud-heat-fill"></div>
                 </div>
-                <span class="cr-lock-badge is-hidden" id="cr-hud-lock-badge">LOCK!</span>
               </div>
             </div>
 
@@ -777,10 +779,13 @@ export class UIManager {
     this.hudSpeedValEl.textContent = String(speedInt).padStart(3, '0');
     this.hudGearValEl.textContent = `G${Math.max(1, Math.min(5, snapshot.gear))}`;
 
-    const heatPct = Math.max(0, Math.min(100, snapshot.tireHeat * 100));
+    const heatPct = snapshot.isLockedUp
+      ? 100
+      : Math.max(0, Math.min(100, snapshot.tireHeat * 100));
     this.hudHeatFillEl.style.width = `${heatPct.toFixed(1)}%`;
-    this.hudHeatFillEl.classList.toggle('is-hot', snapshot.tireHeat >= 0.65);
-    this.hudHeatFillEl.classList.toggle('is-critical', snapshot.tireHeat >= 0.88 || snapshot.isLockedUp);
+    this.hudHeatFillEl.classList.toggle('is-hot', snapshot.tireHeat >= 0.55);
+    this.hudHeatFillEl.classList.toggle('is-critical', snapshot.tireHeat >= 0.82 || snapshot.isLockedUp);
+    this.hudHeatFillEl.parentElement?.classList.toggle('is-locked', snapshot.isLockedUp);
     this.hudLockBadgeEl.classList.toggle('is-hidden', !snapshot.isLockedUp);
 
     const clampedZ = Math.max(0, snapshot.z);

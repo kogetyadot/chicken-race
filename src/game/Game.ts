@@ -71,6 +71,11 @@ declare global {
         textures: number;
         programs: number;
       };
+      signAtlas: {
+        width: number;
+        height: number;
+        anisotropy: number;
+      };
     };
   }
 }
@@ -329,6 +334,9 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2.0));
     this.renderer.setSize(w, h, false);
     this.cameraController.setAspect(w / h);
+    if (this.pausedByVisibility && !this.disposed && this.scene && this.cameraController) {
+      this.renderer.render(this.scene, this.cameraController.camera);
+    }
   }
 
   private buildEventContext(): EventExecutionContext {
@@ -487,6 +495,10 @@ export class Game {
 
   private stepSimulation(dt: number): void {
     this.world.update(dt);
+    this.world.updateShadowFocus(this.heroCar.root.position.z);
+    this.world.setEventCameraClearance(
+      this.phase === 'event_playing' || this.phase === 'stopping_pause'
+    );
     this.particles.update(dt);
     this.ui.tick(dt);
 
@@ -801,6 +813,7 @@ export class Game {
   private publishDiagnostics(): void {
     const info = this.renderer.info;
     const mesaProgress = getSecretMesaProgress(this.saveManager.getDiscoveredSet());
+    const signImg = this.textures.distanceSignAtlas.image as HTMLCanvasElement | undefined;
     window.__THREE_GAME_DIAGNOSTICS__ = {
       phase: this.phase,
       lastEventId: this.lastEventId,
@@ -814,6 +827,11 @@ export class Game {
         geometries: info.memory.geometries,
         textures: info.memory.textures,
         programs: info.programs ? info.programs.length : 0,
+      },
+      signAtlas: {
+        width: signImg ? signImg.width : 0,
+        height: signImg ? signImg.height : 0,
+        anisotropy: this.textures.distanceSignAtlas.anisotropy,
       },
     };
   }

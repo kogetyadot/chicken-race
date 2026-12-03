@@ -340,6 +340,21 @@ body {
   width: min(540px, 96vw);
 }
 
+@media (min-width: 900px) and (min-height: 500px) {
+  .cr-title-bottom {
+    align-self: flex-start;
+    align-items: flex-start;
+    width: auto;
+    max-width: 400px;
+    margin-left: 28px;
+    margin-bottom: 10px;
+  }
+
+  .cr-title-records-row {
+    justify-content: flex-start;
+  }
+}
+
 .cr-title-records-row {
   display: flex;
   flex-wrap: wrap;
@@ -470,9 +485,18 @@ body {
 
 .cr-heat-row {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  width: 100%;
+}
+
+.cr-heat-header {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  margin-top: 5px;
+  min-height: 16px;
 }
 
 .cr-heat-label {
@@ -485,39 +509,57 @@ body {
 }
 
 .cr-heat-track {
-  flex: 1 1 68px;
-  height: 8px;
+  width: 100%;
+  min-width: 140px;
+  height: 10px;
   background: #0f172a;
-  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
   border-radius: 999px;
   overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.cr-heat-track.is-locked {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.78), 0 0 12px rgba(239, 68, 68, 0.9);
+  animation: crHeatLockPulse 0.26s ease-in-out infinite alternate;
+}
+
+@keyframes crHeatLockPulse {
+  from {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 8px rgba(239, 68, 68, 0.7);
+  }
+  to {
+    box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 1), 0 0 14px rgba(239, 68, 68, 1);
+  }
 }
 
 .cr-heat-fill {
   width: 0%;
   height: 100%;
-  background: linear-gradient(90deg, var(--cr-cyan) 0%, var(--cr-gold) 65%, var(--cr-red) 100%);
-  transition: width 60ms linear;
+  background: linear-gradient(90deg, #facc15 0%, #fde047 100%);
+  transition: width 60ms linear, background 120ms ease;
 }
 
 .cr-heat-fill.is-hot {
-  background: linear-gradient(90deg, var(--cr-gold) 0%, var(--cr-orange) 100%);
-  box-shadow: 0 0 8px var(--cr-orange);
+  background: linear-gradient(90deg, #facc15 0%, #f97316 100%);
+  box-shadow: 0 0 8px #f97316;
 }
 
 .cr-heat-fill.is-critical {
-  background: var(--cr-red);
-  box-shadow: 0 0 10px var(--cr-red);
+  background: linear-gradient(90deg, #f97316 0%, #ef4444 65%, #ef4444 100%);
+  box-shadow: 0 0 10px #ef4444;
 }
 
 .cr-lock-badge {
-  background: var(--cr-red);
+  background: #ef4444;
   color: var(--cr-cream);
   font-family: var(--cr-font-num);
   font-size: 0.66rem;
   font-weight: 900;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 4px;
+  line-height: 1.2;
   animation: crBlinkFast 0.24s steps(2, start) infinite;
 }
 
@@ -2058,17 +2100,23 @@ body {
   }
 
   .cr-hud-speed-plate {
-    min-width: 126px;
-    padding: 4px 9px;
+    min-width: 144px;
+    padding: 5px 10px;
     transform: none;
   }
 
   .cr-speed-num {
-    font-size: 1.35rem;
+    font-size: 1.3rem;
   }
 
   .cr-heat-row {
-    margin-top: 2px;
+    margin-top: 3px;
+    gap: 3px;
+  }
+
+  .cr-heat-track {
+    min-width: 118px;
+    height: 10px;
   }
 
   .cr-hud-odometer-plate {
