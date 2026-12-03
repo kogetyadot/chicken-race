@@ -32,6 +32,7 @@ export interface UIManagerCallbacks {
   onToggleMute?: (muted: boolean) => void;
   onToggleBgmMute?: (bgmMuted: boolean) => void;
   onEncyclopediaToggle?: (isOpen: boolean) => void;
+  onSaveReset?: () => void;
 }
 
 export interface UIManagerOptions {
@@ -150,8 +151,11 @@ export class UIManager {
   private encyclopediaGridEl!: HTMLElement;
   private encyclopediaDetailEl!: HTMLElement;
   private encyclopediaFooterResetEl!: HTMLElement;
+  private resetModalEl!: HTMLElement;
+  private toastEl!: HTMLElement;
 
   private pauseVisible = false;
+  private resetModalOpen = false;
   private resultOpenedAtMs = 0;
   private lastUiButtonAtMs = 0;
 
@@ -159,6 +163,7 @@ export class UIManager {
   private calloutRemainingSec = 0;
   private flashTimer: number | null = null;
   private countdownTimer: number | null = null;
+  private toastTimer: number | null = null;
 
   private readonly boundKeyDown: (e: KeyboardEvent) => void;
   private readonly boundForceReleaseBrake: () => void;
@@ -289,6 +294,10 @@ export class UIManager {
               </button>
               <button type="button" class="cr-btn cr-btn--icon" id="cr-title-btn-mute" aria-label="サウンド切替" title="サウンド ON/OFF">
                 ${getUiIconSvg('volumeOn')}
+              </button>
+              <button type="button" class="cr-btn cr-btn--reset-title" id="cr-title-btn-reset" aria-label="進捗リセット" title="セーブ進捗をリセット">
+                ${getUiIconSvg('resetIcon')}
+                <span>進捗リセット</span>
               </button>
             </div>
           </footer>
@@ -429,6 +438,31 @@ export class UIManager {
             </footer>
           </div>
         </section>
+
+        <!-- ==================== 2-STEP PROGRESS RESET CONFIRMATION MODAL ==================== -->
+        <section class="cr-reset-modal is-hidden" id="cr-reset-modal" role="dialog" aria-modal="true" aria-label="進捗リセット確認">
+          <div class="cr-reset-card">
+            <div class="cr-reset-header">
+              ${getUiIconSvg('warningIcon')}
+              <h2 class="cr-reset-title">進捗リセットの確認</h2>
+            </div>
+            <p class="cr-reset-desc">
+              発見済みの転落図鑑・最高寸止め記録・谷底極秘工事の進捗をすべて初期化しますか？
+            </p>
+            <p class="cr-reset-note">※音量・ミュート設定はそのまま保持されます</p>
+            <div class="cr-reset-actions">
+              <button type="button" class="cr-btn cr-btn--reset-cancel" id="cr-reset-cancel-btn">
+                キャンセル
+              </button>
+              <button type="button" class="cr-btn cr-btn--danger-confirm" id="cr-reset-confirm-btn">
+                初期化する
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TOAST NOTIFICATION ==================== -->
+        <div class="cr-toast is-hidden" id="cr-toast" role="status" aria-live="polite"></div>
       </div>
     `;
 
@@ -470,6 +504,8 @@ export class UIManager {
     this.encyclopediaGridEl = this.root.querySelector('#cr-dex-grid')!;
     this.encyclopediaDetailEl = this.root.querySelector('#cr-dex-detail')!;
     this.encyclopediaFooterResetEl = this.root.querySelector('#cr-dex-reset-area')!;
+    this.resetModalEl = this.root.querySelector('#cr-reset-modal')!;
+    this.toastEl = this.root.querySelector('#cr-toast')!;
 
     this.bindButtonEvents();
   }
@@ -480,6 +516,41 @@ export class UIManager {
     if (visible) {
       this.releaseBrakePedal();
     }
+  }
+
+  public openResetConfirmModal(): void {
+    this.resetModalOpen = true;
+    this.resetModalEl.classList.remove('is-hidden');
+    this.soundSystem?.playCue('ui_click');
+  }
+
+  public closeResetConfirmModal(): void {
+    if (!this.resetModalOpen) return;
+    this.resetModalOpen = false;
+    this.resetModalEl.classList.add('is-hidden');
+  }
+
+  public showToast(message: string, durationMs = 2400): void {
+    this.toastEl.textContent = message;
+    this.toastEl.classList.remove('is-hidden');
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.classList.add('is-hidden');
+      this.toastTimer = null;
+    }, durationMs);
+  }
+
+  private executeProgressReset(): void {
+    this.saveManager.resetSave();
+    this.confirmResetPending = false;
+    this.selectedEventId = null;
+    this.closeResetConfirmModal();
+    this.soundSystem?.playCue('ui_back');
+    this.refreshFromSave();
+    this.callbacks.onSaveReset?.();
+    this.showToast('進捗をリセットしました');
   }
 
   private runDebouncedUiButton(e: Event | undefined, fn: () => void): void {
@@ -538,6 +609,31 @@ export class UIManager {
     this.encyclopediaModalEl.addEventListener('click', (e) => {
       if (e.target === this.encyclopediaModalEl) {
         this.runDebouncedUiButton(e, () => this.closeEncyclopedia());
+      }
+    });
+
+    // Title Progress Reset button & shared 2-step confirmation modal buttons
+    this.root.querySelector('#cr-title-btn-reset')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.openResetConfirmModal();
+      });
+    });
+    this.root.querySelector('#cr-reset-cancel-btn')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        this.soundSystem?.playCue('ui_click');
+        this.closeResetConfirmModal();
+      });
+    });
+    this.root.querySelector('#cr-reset-confirm-btn')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => this.executeProgressReset());
+    });
+    this.resetModalEl.addEventListener('click', (e) => {
+      if (e.target === this.resetModalEl) {
+        this.runDebouncedUiButton(e, () => {
+          this.soundSystem?.playCue('ui_click');
+          this.closeResetConfirmModal();
+        });
       }
     });
 
@@ -606,6 +702,14 @@ export class UIManager {
           this.soundSystem?.playCue('ui_click');
           this.callbacks.onResumeFromPause?.();
         });
+      }
+      return;
+    }
+
+    if (this.resetModalOpen) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.closeResetConfirmModal();
       }
       return;
     }
@@ -781,10 +885,10 @@ export class UIManager {
 
     const heatPct = snapshot.isLockedUp
       ? 100
-      : Math.max(0, Math.min(100, snapshot.tireHeat * 100));
+      : Math.max(0, Math.min(100, (snapshot.tireHeat / 0.72) * 100));
     this.hudHeatFillEl.style.width = `${heatPct.toFixed(1)}%`;
-    this.hudHeatFillEl.classList.toggle('is-hot', snapshot.tireHeat >= 0.55);
-    this.hudHeatFillEl.classList.toggle('is-critical', snapshot.tireHeat >= 0.82 || snapshot.isLockedUp);
+    this.hudHeatFillEl.classList.toggle('is-hot', heatPct >= 62);
+    this.hudHeatFillEl.classList.toggle('is-critical', heatPct >= 86 || snapshot.isLockedUp);
     this.hudHeatFillEl.parentElement?.classList.toggle('is-locked', snapshot.isLockedUp);
     this.hudLockBadgeEl.classList.toggle('is-hidden', !snapshot.isLockedUp);
 
@@ -1384,41 +1488,20 @@ export class UIManager {
         });
       });
 
-    // Safe two-step Reset Save UI in footer
-    if (!this.confirmResetPending) {
-      this.encyclopediaFooterResetEl.innerHTML = `
-        <button type="button" class="cr-link-reset" id="cr-dex-reset-trigger">記録リセット</button>
-      `;
-      this.encyclopediaFooterResetEl
-        .querySelector('#cr-dex-reset-trigger')!
-        .addEventListener('click', () => {
-          this.confirmResetPending = true;
-          this.soundSystem?.playCue('ui_click');
-          this.renderEncyclopediaContent(this.saveManager.getSave());
+    // Prominent Progress Reset trigger opening the shared 2-step comic confirmation modal
+    this.encyclopediaFooterResetEl.innerHTML = `
+      <button type="button" class="cr-btn cr-btn--dex-reset" id="cr-dex-reset-trigger">
+        ${getUiIconSvg('resetIcon')}
+        <span>進捗リセット</span>
+      </button>
+    `;
+    this.encyclopediaFooterResetEl
+      .querySelector('#cr-dex-reset-trigger')!
+      .addEventListener('click', (e) => {
+        this.runDebouncedUiButton(e, () => {
+          this.openResetConfirmModal();
         });
-    } else {
-      this.encyclopediaFooterResetEl.innerHTML = `
-        <span class="cr-reset-confirm-label">本当に初期化しますか？</span>
-        <button type="button" class="cr-btn cr-btn--danger-sm" id="cr-dex-reset-yes">初期化</button>
-        <button type="button" class="cr-btn cr-btn--ghost-sm" id="cr-dex-reset-no">やめる</button>
-      `;
-      this.encyclopediaFooterResetEl
-        .querySelector('#cr-dex-reset-yes')!
-        .addEventListener('click', () => {
-          this.saveManager.resetSave();
-          this.confirmResetPending = false;
-          this.selectedEventId = null;
-          this.soundSystem?.playCue('ui_back');
-          this.refreshFromSave();
-        });
-      this.encyclopediaFooterResetEl
-        .querySelector('#cr-dex-reset-no')!
-        .addEventListener('click', () => {
-          this.confirmResetPending = false;
-          this.soundSystem?.playCue('ui_click');
-          this.renderEncyclopediaContent(this.saveManager.getSave());
-        });
-    }
+      });
   }
 
   public dispose(): void {
@@ -1426,6 +1509,7 @@ export class UIManager {
     if (this.calloutTimer !== null) window.clearTimeout(this.calloutTimer);
     if (this.flashTimer !== null) window.clearTimeout(this.flashTimer);
     if (this.countdownTimer !== null) window.clearTimeout(this.countdownTimer);
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('blur', this.boundForceReleaseBrake);
     document.removeEventListener('visibilitychange', this.boundVisibilityChange);

@@ -79,7 +79,7 @@ export class ParticleSystem {
     this.root.name = 'ParticleSystem';
 
     // 1. Soft translucent puff geometry (smoke, dust, water, fire) — 1 draw call InstancedMesh
-    const puffGeo = new THREE.SphereGeometry(0.42, 12, 10);
+    const puffGeo = new THREE.SphereGeometry(0.42, 8, 6);
     this.puffMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
       transparent: true,

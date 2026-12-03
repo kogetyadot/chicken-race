@@ -406,9 +406,28 @@ function createE12Handler(): EventScriptHandler {
 
 // E13: 断崖ボウリング・ストライク
 function createE13Handler(): EventScriptHandler {
+  interface PinState {
+    mesh: THREE.Group;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    ry: number;
+    rz: number;
+    hit: boolean;
+  }
+
   let ball: THREE.Group | null = null;
   let ballShadow: THREE.Mesh | null = null;
-  let pins: { mesh: THREE.Group; targetY: number; x: number; z: number }[] = [];
+  let ballX = 0;
+  let ballY = 2.6;
+  let ballZ = 0;
+  let ballVy = 0;
+  let ballSpeed = 48.0;
+  let pins: PinState[] = [];
   let startPos = new THREE.Vector3();
   let ballLaunched = false;
   let strikePlayed = false;
@@ -423,19 +442,24 @@ function createE13Handler(): EventScriptHandler {
       strikePlayed = false;
       plungeCam = false;
       startPos.copy(ctx.car.getPosition());
+      ballX = startPos.x;
+      ballY = 2.6;
+      ballZ = startPos.z - 22.0;
+      ballVy = 0;
+      ballSpeed = 48.0;
 
-      // Arrange 9 giant pins behind/beside the hero car (car is pin #1!)
+      // Arrange 9 giant pins ahead/beside the hero car (car is pin #1!)
       // Each pin is 3.55m tall centered at local y = 0, so center y = 1.75 puts flat bottom at world y = 0.0!
       const rows = [
-        [-1.3, 2.4],
-        [1.3, 2.4],
-        [-2.6, 4.8],
-        [0, 4.8],
-        [2.6, 4.8],
-        [-3.6, 7.2],
-        [-1.2, 7.2],
-        [1.2, 7.2],
-        [3.6, 7.2],
+        [-1.3, 2.6],
+        [1.3, 2.6],
+        [-2.5, 5.1],
+        [0, 5.1],
+        [2.5, 5.1],
+        [-3.5, 7.6],
+        [-1.15, 7.6],
+        [1.15, 7.6],
+        [3.5, 7.6],
       ];
       rows.forEach(([ox, oz], idx) => {
         const mesh = createBowlingPin();
@@ -443,91 +467,157 @@ function createE13Handler(): EventScriptHandler {
         const pz = startPos.z + oz;
         mesh.position.set(px, 14 + idx * 1.4, pz);
         ctx.eventGroup.add(mesh);
-        pins.push({ mesh, targetY: 1.75, x: px, z: pz });
+        pins.push({
+          mesh,
+          x: px,
+          y: 1.75,
+          z: pz,
+          vx: ox * 1.45 + (ctx.rng() - 0.5) * 2.5,
+          vy: 9.5 + ctx.rng() * 5.5,
+          vz: 44.0 + ctx.rng() * 9.0,
+          rx: 5.5 + ctx.rng() * 6.0,
+          ry: (ctx.rng() - 0.5) * 8.0,
+          rz: (ctx.rng() - 0.5) * 7.0,
+          hit: false,
+        });
       });
 
       ctx.showCallout('周囲に巨大ボウリングピン整列！？', 'あなたが1番ピンです', 'funny');
       ctx.setCamera({
         mode: 'event_wide',
-        positionOffset: new THREE.Vector3(9.0, 5.2, -13.0),
-        lookOffset: new THREE.Vector3(0, 1.4, 4.0),
+        positionOffset: new THREE.Vector3(9.2, 5.2, -12.5),
+        lookOffset: new THREE.Vector3(0, 1.3, 4.2),
         fov: 56,
       });
     },
-    update(_dt, elapsed, ctx): EventScriptResult {
+    update(dt, elapsed, ctx): EventScriptResult {
       const carPos = ctx.car.getPosition(_p);
 
-      if (elapsed < 0.65) {
-        const k = easeOutCubic(elapsed / 0.65);
+      if (elapsed < 0.62) {
+        const k = easeOutCubic(elapsed / 0.62);
         for (const p of pins) {
-          p.mesh.position.y = lerp(14, p.targetY, k);
+          p.mesh.position.y = lerp(14, 1.75, k);
         }
       } else if (!ballLaunched) {
         ballLaunched = true;
-        // Convert visual pins into dynamic physics cylinders centered at y = 1.75 (flat bottom at y = 0.0)
         for (const p of pins) {
-          ctx.car.spawnDynamicProp({
-            mesh: p.mesh,
-            shape: 'cylinder',
-            halfExtents: [1.75, 0.78, 0],
-            position: [p.x, 1.75, p.z],
-            mass: 320,
-            restitution: 0.7,
-            friction: 0.2,
-          });
+          p.mesh.position.y = 1.75;
         }
 
         ball = createBowlingBall(2.6);
+        ball.name = 'E13_BowlingBall';
+        ballX = startPos.x;
+        ballY = 2.6;
+        ballZ = startPos.z - 22.0;
+        ball.position.set(ballX, ballY, ballZ);
         ctx.eventGroup.add(ball);
+
         ballShadow = createContactShadowBlob(6.2);
-        ballShadow.position.set(startPos.x, 0.025, startPos.z - 22);
+        ballShadow.position.set(ballX, 0.025, ballZ);
         ctx.eventGroup.add(ballShadow);
-        ctx.car.spawnDynamicProp({
-          mesh: ball,
-          shape: 'sphere',
-          radius: 2.6,
-          position: [startPos.x, 2.6, startPos.z - 22],
-          velocity: [0, 0, 68],
-          angularVelocity: [24, 0, 0],
-          mass: 9500,
-          restitution: 0.65,
-          friction: 0.1,
-        });
+
         ctx.setCamera({
           mode: 'event_wide',
-          positionOffset: new THREE.Vector3(9.0, 5.2, -13.0),
-          lookOffset: new THREE.Vector3(0, 1.4, 4.0),
+          positionOffset: new THREE.Vector3(9.2, 5.2, -12.5),
+          lookOffset: new THREE.Vector3(0, 1.3, 4.2),
           fov: 56,
         });
       }
 
-      if (ball && ballShadow) {
-        const onRoad = ball.position.z <= 100.5 && ball.position.y < 5.5;
-        ballShadow.visible = onRoad;
-        if (onRoad) {
-          ballShadow.position.set(ball.position.x, 0.025, ball.position.z);
+      if (ballLaunched && ball) {
+        // Advance bowling ball smoothly; once struck, never overtake the hero car so they surge together!
+        const nextBallZ = ballZ + ballSpeed * dt;
+        if (strikePlayed && carPos.z < 102.0) {
+          ballZ = Math.min(nextBallZ, carPos.z - 3.65);
+        } else {
+          ballZ = nextBallZ;
+        }
+
+        if (ballZ > 100.3) {
+          ballVy -= 26.0 * dt;
+          ballY += ballVy * dt;
+        } else {
+          ballY = 2.6;
+        }
+
+        ballX = lerp(ballX, 0, Math.min(1, dt * 1.4));
+        ball.position.set(ballX, ballY, ballZ);
+        ball.rotation.x += (ballSpeed / 2.6) * dt;
+
+        if (ballShadow) {
+          const onRoad = ballZ <= 100.5 && ballY < 5.5;
+          ballShadow.visible = onRoad;
+          if (onRoad) {
+            ballShadow.position.set(ballX, 0.025, ballZ);
+          }
         }
       }
 
+      // Trigger STRIKE!! strictly on actual physical contact between giant ball and car rear bumper
       const ballContact =
-        ballLaunched &&
-        !strikePlayed &&
-        ((ball && ball.position.z + 2.6 >= startPos.z - 2.1) || elapsed >= 0.9);
+        ballLaunched && !strikePlayed && ball !== null && ballZ + 2.6 >= startPos.z - 1.9;
 
       if (ballContact) {
         strikePlayed = true;
+        ballSpeed = 36.0;
         ctx.car.setKinematicMode(false);
         ctx.car.setDriverPose('panic');
-        ctx.car.setPosition(startPos.x, 0.55, startPos.z + 0.2);
-        ctx.car.setVelocity(0, 27.5, calcChasmArcVz(startPos.z, 27.5, 118.0));
-        ctx.car.setAngularVelocity(2.5, 3.2, 1.4);
+        ctx.car.setPosition(startPos.x, 0.55, Math.max(startPos.z + 0.35, ballZ + 3.8));
+        ctx.car.setVelocity(0, 11.5, 42.0);
+        ctx.car.setAngularVelocity(2.2, 2.8, 1.3);
         ctx.playSound('bowling_strike', 1.0, 1.0);
-        ctx.addScreenShake(0.9);
-        ctx.flashScreen('#ffffff', 95);
+        ctx.addScreenShake(0.85);
+        ctx.flashScreen('#ffffff', 55);
+        ctx.world.emitBurst('sparks', new THREE.Vector3(startPos.x, 0.9, startPos.z - 1.2), 20);
         ctx.showCallout('STRIKE!!', '10本まとめてガター（谷底）へ！', 'funny');
       }
 
-      if (!plungeCam && carPos.z > 94) {
+      // Keep car & ball synchronized at highway surge pace all the way to the cliff (zero left-behind!)
+      if (strikePlayed) {
+        const curCarPos = ctx.car.getPosition(_p);
+        if (curCarPos.z < 101.8) {
+          const curVel = ctx.car.getVelocity();
+          const minPushVz = Math.max(39.0, ballSpeed + 3.0);
+          if (curCarPos.z < ballZ + 3.65) {
+            ctx.car.setPosition(
+              clamp(curCarPos.x, -3.6, 3.6),
+              Math.max(curCarPos.y, 0.48),
+              ballZ + 3.65
+            );
+          }
+          if (curVel.z < minPushVz) {
+            ctx.car.setVelocity(
+              (0 - curCarPos.x) * 1.4,
+              Math.max(curVel.y, 3.2),
+              minPushVz
+            );
+          }
+        }
+
+        // Scatter pins explosively right ahead of the surging car & bowling ball
+        for (const p of pins) {
+          if (!p.hit && (ballZ + 3.4 >= p.z - 1.5 || curCarPos.z + 2.2 >= p.z)) {
+            p.hit = true;
+          }
+          if (p.hit) {
+            p.vy -= 22.0 * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.z += p.vz * dt;
+            if (p.z <= 100.4 && p.y < 1.35) {
+              p.y = 1.35;
+              p.vy = Math.abs(p.vy) * 0.42;
+            }
+            p.mesh.position.set(p.x, p.y, p.z);
+            p.mesh.rotation.x += p.rx * dt;
+            p.mesh.rotation.y += p.ry * dt;
+            p.mesh.rotation.z += p.rz * dt;
+          }
+        }
+      }
+
+      const latestCarPos = ctx.car.getPosition(_p);
+      if (!plungeCam && latestCarPos.z > 94) {
         plungeCam = true;
         ctx.playSound('fall_whistle', 1.0, 0.9);
         ctx.setCamera({ mode: 'cliff_plunge', fov: 64 });

@@ -17,7 +17,8 @@ export type UiIconName =
   | 'closeIcon'
   | 'flagIcon'
   | 'homeIcon'
-  | 'sparkIcon';
+  | 'sparkIcon'
+  | 'resetIcon';
 
 /**
  * Bespoke graphic SVG Game Title Logo:
@@ -659,6 +660,12 @@ const UI_ICON_SVGS: Record<UiIconName, string> = {
   sparkIcon: `
     <svg class="cr-ui-svg" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <polygon points="16,2 19.5,11 29,11.5 21.5,17.5 24,27 16,21.5 8,27 10.5,17.5 3,11.5 12.5,11" fill="#FFD60A" stroke="#181520" stroke-width="2.2" stroke-linejoin="round"/>
+    </svg>`.trim(),
+
+  resetIcon: `
+    <svg class="cr-ui-svg" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M8.5,12.5 A9,9 0 1,1 9,21" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <polygon points="4.5,8.5 12.5,8.5 8.5,15.5" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
     </svg>`.trim(),
 };
 

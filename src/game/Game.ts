@@ -53,6 +53,9 @@ declare global {
         maxTickDeltaZ: number;
         maxTickDeltaY: number;
         minZDuringEvent: number;
+        minCarAheadOfBallZ: number | null;
+        maxCarAheadOfBallZ: number | null;
+        e13ContactSamples: number;
         finished: boolean;
         eventFrames: number;
       }>;
@@ -196,10 +199,10 @@ export class Game {
     this.cameraController = new CameraController(width / Math.max(1, height));
     this.updateViewportSize();
 
-    const maxAniso =
-      isSoftwareGl || isMobileDevice
-        ? 1
-        : Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const hwMaxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = isSoftwareGl
+      ? 1
+      : Math.max(1, Math.min(isMobileDevice ? 4 : 8, hwMaxAniso));
     this.textures = new ProceduralTextures(maxAniso);
     this.materials = new MaterialLibrary(this.textures);
     this.particles = new ParticleSystem(this.rng);
@@ -248,6 +251,10 @@ export class Game {
       onToggleBgmMute: (bgmMuted) => {
         this.saveManager.setBgmMuted(bgmMuted);
         this.sound.setBgmMuted(bgmMuted);
+      },
+      onSaveReset: () => {
+        this.world.setMiracleMesaVisible(false);
+        this.publishDiagnostics();
       },
     });
 
@@ -983,6 +990,10 @@ export class Game {
         let minZDuringEvent = preSnap.z;
         let eventFrames = 0;
 
+        let minCarAheadOfBallZ: number | null = null;
+        let maxCarAheadOfBallZ: number | null = null;
+        let e13ContactSamples = 0;
+
         while (
           (this.phase === 'event_playing' || this.phase === 'true_clear_flight') &&
           eventFrames < 600
@@ -992,6 +1003,17 @@ export class Game {
           maxTickDeltaZ = Math.max(maxTickDeltaZ, Math.abs(cur.z - prevZ));
           maxTickDeltaY = Math.max(maxTickDeltaY, Math.abs(cur.y - prevY));
           minZDuringEvent = Math.min(minZDuringEvent, cur.z);
+          if (eventId === 'E13' && cur.z > stopZ + 0.5 && cur.z <= 100.5) {
+            const ballObj = this.eventGroup.getObjectByName('E13_BowlingBall');
+            if (ballObj) {
+              const ahead = cur.z - ballObj.position.z;
+              minCarAheadOfBallZ =
+                minCarAheadOfBallZ === null ? ahead : Math.min(minCarAheadOfBallZ, ahead);
+              maxCarAheadOfBallZ =
+                maxCarAheadOfBallZ === null ? ahead : Math.max(maxCarAheadOfBallZ, ahead);
+              e13ContactSamples += 1;
+            }
+          }
           prevZ = cur.z;
           prevY = cur.y;
           eventFrames++;
@@ -1009,6 +1031,11 @@ export class Game {
           maxTickDeltaZ: Number(maxTickDeltaZ.toFixed(3)),
           maxTickDeltaY: Number(maxTickDeltaY.toFixed(3)),
           minZDuringEvent: Number(minZDuringEvent.toFixed(3)),
+          minCarAheadOfBallZ:
+            minCarAheadOfBallZ !== null ? Number(minCarAheadOfBallZ.toFixed(3)) : null,
+          maxCarAheadOfBallZ:
+            maxCarAheadOfBallZ !== null ? Number(maxCarAheadOfBallZ.toFixed(3)) : null,
+          e13ContactSamples,
           finished: this.phase === 'result',
           eventFrames,
         };
@@ -1036,8 +1063,8 @@ export class Game {
             break;
           }
           case 'event-climax': {
-            // Showcase E13 Bowling Strike right as giant ball blasts into grounded white pins & #77 coupe!
-            await setupEventPreview('E13', 0.96);
+            // Showcase E13 Bowling Strike cleanly post-impact & post-flash as ball, pins, and #77 coupe surge together!
+            await setupEventPreview('E13', 1.12);
             break;
           }
           case 'edge-butterfly': {
