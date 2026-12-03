@@ -493,8 +493,8 @@ function createE35Handler(): EventScriptHandler {
       }
       ctx.world.emitBurst('sparks', new THREE.Vector3(carPos.x, 0.2, 100.0), 18);
       ctx.showCallout(
-        noBrakeDive ? 'ノーブレーキで100m突破！！' : 'ブレーキ間に合わず！！',
-        noBrakeDive ? '当然そのまま70mの断崖絶壁へダイブ！' : '100mライン突破・断崖ダイブ！',
+        noBrakeDive ? '谷底の着地場はまだ工事中だった…！' : 'ブレーキ間に合わず！！',
+        noBrakeDive ? '各エリアの転落データを集めよう' : '100mライン突破・断崖ダイブ！',
         'danger'
       );
       ctx.setCamera({ mode: 'cliff_plunge', timeScale: 0.62, fov: 62, shakeTrauma: 0.4 });

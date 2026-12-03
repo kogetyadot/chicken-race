@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DistanceSignId, ProceduralTextures } from './ProceduralTextures';
+import type { ProceduralTextures } from './ProceduralTextures';
 
 /**
  * Shared physically-based MaterialLibrary for CanyonWorld, HeroCar, and dynamic physics props.
@@ -67,7 +67,7 @@ export class MaterialLibrary {
   public readonly airbagPink: THREE.MeshStandardMaterial;
   public readonly frostShell: THREE.MeshPhysicalMaterial;
 
-  private readonly signMaterials = new Map<DistanceSignId, THREE.MeshStandardMaterial>();
+  public readonly distanceSignAtlasMat: THREE.MeshStandardMaterial;
   private readonly disposable: THREE.Material[] = [];
 
   constructor(public readonly textures: ProceduralTextures) {
@@ -529,26 +529,13 @@ export class MaterialLibrary {
       })
     );
 
-    for (const [id, tex] of textures.distanceSigns.entries()) {
-      this.signMaterials.set(
-        id,
-        this.track(
-          new THREE.MeshStandardMaterial({
-            map: tex,
-            roughness: 0.45,
-            metalness: 0.12,
-          })
-        )
-      );
-    }
-  }
-
-  public getDistanceSignMaterial(id: DistanceSignId): THREE.MeshStandardMaterial {
-    const mat = this.signMaterials.get(id);
-    if (!mat) {
-      throw new Error(`Missing distance sign material for ${id}`);
-    }
-    return mat;
+    this.distanceSignAtlasMat = this.track(
+      new THREE.MeshStandardMaterial({
+        map: textures.distanceSignAtlas,
+        roughness: 0.45,
+        metalness: 0.12,
+      })
+    );
   }
 
   public dispose(): void {
@@ -556,7 +543,6 @@ export class MaterialLibrary {
       mat.dispose();
     }
     this.disposable.length = 0;
-    this.signMaterials.clear();
   }
 
   private track<T extends THREE.Material>(mat: T): T {

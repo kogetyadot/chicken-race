@@ -40,6 +40,7 @@ declare global {
       setState: (state: string) => Promise<{ state: string }>;
       previewEvent: (eventId: string, advanceSec?: number) => Promise<void>;
       seedDiscoveredIds: (ids: string[]) => void;
+      simulateVisibilityChange: (hidden: boolean) => void;
       auditLiveEventContinuity: (
         eventId: string,
         brakeTriggerZ?: number
@@ -61,6 +62,7 @@ declare global {
       lastEventId: string | null;
       discoveredCount: number;
       secretMesaUnlocked: boolean;
+      pausedByVisibility: boolean;
       vehicle: VehicleStateSnapshot;
       renderer: {
         calls: number;
@@ -120,13 +122,28 @@ export class Game {
   private pauseElapsed = 0;
   private heartbeatPlayedInPause = false;
   private reverseBeepCooldown = 0;
+  private goBannerTimer = 0;
+  private brakeCamHoldSec = 0;
+  private brakeCamReleaseSec = 0;
 
   private eventTimeScale = 1.0;
   private pausedForScreenshot = false;
   private pausedFramesRemaining = 0;
+  private isTabHidden = false;
+  private pausedByVisibility = false;
   private fixedAccumulator = 0;
   private rafId = 0;
   private lastFrameTimeMs = 0;
+  private envTexture: THREE.Texture | null = null;
+  private disposed = false;
+
+  private readonly boundResize = () => this.updateViewportSize();
+  private readonly boundVisibilityChange = () => this.handleVisibilityChange(document.hidden);
+  private readonly boundWindowBlur = () => {
+    if (this.phase === 'driving' || this.phase === 'countdown') {
+      this.enterVisibilityPause();
+    }
+  };
 
   private readonly tmpCarPos = new THREE.Vector3();
   private readonly tmpLeft = new THREE.Vector3();
@@ -148,7 +165,13 @@ export class Game {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     const rendererStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
     const isSoftwareGl = /swiftshader|llvmpipe|software|basic render/i.test(rendererStr);
-    this.renderer.shadowMap.type = isSoftwareGl ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    const isMobileDevice =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 ||
+        (typeof window.matchMedia === 'function' &&
+          window.matchMedia('(pointer: coarse)').matches));
+    this.renderer.shadowMap.type =
+      isSoftwareGl || isMobileDevice ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.eventGroup.name = 'ActiveEventProps';
@@ -156,8 +179,11 @@ export class Game {
 
     // Studio IBL environment map so clearcoat paint, chrome bumpers & metallic props gleam!
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    this.envTexture = pmrem.fromScene(roomEnv, 0.04).texture;
+    this.scene.environment = this.envTexture;
     this.scene.environmentIntensity = 0.62;
+    roomEnv.dispose();
     pmrem.dispose();
 
     const width = window.innerWidth || 1280;
@@ -165,7 +191,10 @@ export class Game {
     this.cameraController = new CameraController(width / Math.max(1, height));
     this.updateViewportSize();
 
-    const maxAniso = isSoftwareGl ? 1 : Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const maxAniso =
+      isSoftwareGl || isMobileDevice
+        ? 1
+        : Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.textures = new ProceduralTextures(maxAniso);
     this.materials = new MaterialLibrary(this.textures);
     this.particles = new ParticleSystem(this.rng);
@@ -175,7 +204,7 @@ export class Game {
     this.scene.add(this.heroCar.root);
 
     this.world = new CanyonWorld(this.scene, this.textures, this.materials, this.particles);
-    if (isSoftwareGl) {
+    if (isSoftwareGl || isMobileDevice) {
       this.world.configureShadowMapSize(512);
     }
     this.physics = new PhysicsSystem(this.scene, this.heroCar, this.particles);
@@ -204,6 +233,7 @@ export class Game {
       onStartRun: () => this.startRun(false),
       onRetryRun: () => this.startRun(true),
       onReturnToTitle: () => this.enterTitle(),
+      onResumeFromPause: () => this.resumeFromVisibilityPause(),
       onBrakeChange: (pressed) => this.input.setUiBrakeHeld(pressed),
       onHornTrigger: () => this.handleHornTrigger(),
       onToggleMute: (muted) => {
@@ -216,7 +246,9 @@ export class Game {
       },
     });
 
-    window.addEventListener('resize', () => this.updateViewportSize());
+    window.addEventListener('resize', this.boundResize);
+    window.addEventListener('blur', this.boundWindowBlur);
+    document.addEventListener('visibilitychange', this.boundVisibilityChange);
   }
 
   public async init(): Promise<void> {
@@ -225,6 +257,69 @@ export class Game {
     this.enterTitle();
     this.lastFrameTimeMs = performance.now();
     this.loop(this.lastFrameTimeMs);
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    window.removeEventListener('resize', this.boundResize);
+    window.removeEventListener('blur', this.boundWindowBlur);
+    document.removeEventListener('visibilitychange', this.boundVisibilityChange);
+    const ctx = this.buildEventContext();
+    this.eventDirector.clear(ctx);
+    this.input.dispose();
+    this.ui.dispose();
+    this.sound.dispose();
+    this.physics.dispose();
+    this.heroCar.dispose();
+    this.world.dispose();
+    this.particles.dispose();
+    this.materials.dispose();
+    this.textures.dispose();
+    if (this.envTexture) {
+      this.envTexture.dispose();
+      this.envTexture = null;
+    }
+    this.scene.environment = null;
+    this.renderer.dispose();
+  }
+
+  private enterVisibilityPause(): void {
+    if (this.pausedByVisibility) return;
+    this.pausedByVisibility = true;
+    this.fixedAccumulator = 0;
+    this.input.resetAll();
+    this.sound.updateVehicleAudio(null, false);
+    this.ui.showPauseOverlay(true);
+    this.publishDiagnostics();
+  }
+
+  private handleVisibilityChange(hidden: boolean): void {
+    this.isTabHidden = hidden;
+    if (hidden) {
+      this.fixedAccumulator = 0;
+      if (this.phase === 'driving' || this.phase === 'countdown') {
+        this.enterVisibilityPause();
+      }
+    } else {
+      this.lastFrameTimeMs = performance.now();
+      this.fixedAccumulator = 0;
+    }
+    this.publishDiagnostics();
+  }
+
+  public resumeFromVisibilityPause(): void {
+    if (!this.pausedByVisibility) return;
+    this.pausedByVisibility = false;
+    this.isTabHidden = false;
+    this.lastFrameTimeMs = performance.now();
+    this.fixedAccumulator = 0;
+    this.ui.showPauseOverlay(false);
+    this.publishDiagnostics();
   }
 
   private updateViewportSize(): void {
@@ -268,6 +363,11 @@ export class Game {
     this.heroCar.reset();
     this.eventTimeScale = 1.0;
     this.activeEvent = null;
+    this.goBannerTimer = 0;
+    this.brakeCamHoldSec = 0;
+    this.brakeCamReleaseSec = 0;
+    this.pausedByVisibility = false;
+    this.ui.showPauseOverlay(false);
     this.ui.hideStopSuspense();
     this.ui.clearCallout();
     this.ui.hideResult();
@@ -348,8 +448,16 @@ export class Game {
   }
 
   private loop = (nowMs: number): void => {
+    if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
-    const frameElapsed = Math.min(0.5, Math.max(0, (nowMs - this.lastFrameTimeMs) / 1000));
+
+    if (this.isTabHidden || this.pausedByVisibility) {
+      this.lastFrameTimeMs = nowMs;
+      this.fixedAccumulator = 0;
+      return;
+    }
+
+    const frameElapsed = Math.min(0.1, Math.max(0, (nowMs - this.lastFrameTimeMs) / 1000));
     this.lastFrameTimeMs = nowMs;
 
     if (this.pausedForScreenshot) {
@@ -364,10 +472,13 @@ export class Game {
     const FIXED_STEP = 1 / 60;
     this.fixedAccumulator += frameElapsed;
     let subSteps = 0;
-    while (this.fixedAccumulator >= FIXED_STEP && subSteps < 32) {
+    while (this.fixedAccumulator >= FIXED_STEP && subSteps < 4) {
       this.stepSimulation(FIXED_STEP);
       this.fixedAccumulator -= FIXED_STEP;
       subSteps += 1;
+    }
+    if (subSteps >= 4) {
+      this.fixedAccumulator = 0;
     }
 
     this.renderer.render(this.scene, this.cameraController.camera);
@@ -378,6 +489,16 @@ export class Game {
     this.world.update(dt);
     this.particles.update(dt);
     this.ui.tick(dt);
+
+    if (this.goBannerTimer > 0) {
+      this.goBannerTimer -= dt;
+      if (this.goBannerTimer <= 0) {
+        this.goBannerTimer = 0;
+        if (this.phase === 'driving') {
+          this.ui.showCountdown(null);
+        }
+      }
+    }
 
     const brakeHeld = this.input.isBrakeHeld() || this.ui.isBrakePedalPressed();
 
@@ -426,25 +547,17 @@ export class Game {
 
         const stepLabel =
           this.countdownTotalSec < 1.0
-            ? progress < 0.72
-              ? 'READY'
-              : 'GO!!'
-            : progress < 0.33
+            ? 'READY'
+            : progress < 0.34
               ? 3
-              : progress < 0.66
+              : progress < 0.67
                 ? 2
-                : progress < 0.96
-                  ? 1
-                  : 'GO!!';
+                : 1;
 
         if (stepLabel !== this.lastCountdownStepShown) {
           this.lastCountdownStepShown = stepLabel;
           this.ui.showCountdown(stepLabel);
-          if (stepLabel === 'GO!!') {
-            this.sound.playCue('countdown_go');
-          } else {
-            this.sound.playCue('countdown_beep', stepLabel === 1 ? 1.18 : 1.0);
-          }
+          this.sound.playCue('countdown_beep', stepLabel === 1 ? 1.18 : 1.0);
         }
 
         this.physics.getPosition(this.tmpCarPos);
@@ -454,11 +567,10 @@ export class Game {
           if (brakeHeld && this.telemetry.brakePressCount === 0) {
             this.telemetry.brakePressCount = 1;
           }
+          this.lastCountdownStepShown = 'GO!!';
           this.ui.showCountdown('GO!!');
           this.sound.playCue('countdown_go');
-          window.setTimeout(() => {
-            if (this.phase === 'driving') this.ui.showCountdown(null);
-          }, 420);
+          this.goBannerTimer = 0.42;
 
           this.physics.startDrivingRun();
           this.phase = 'driving';
@@ -494,9 +606,22 @@ export class Game {
         this.ui.updateHud(snap, remainingM);
         this.sound.updateVehicleAudio(snap, true);
 
-        const targetCamMode = brakeHeld && snap.speedMs > 5 ? 'brake_closeup' : 'drive_chase';
-        if (this.cameraController.getMode() !== targetCamMode) {
-          this.cameraController.setDirective({ mode: targetCamMode });
+        // Camera hysteresis: require >= 0.18s continuous braking to enter brake_closeup,
+        // and hold for 0.22s after release to prevent pumping-brake camera jitter!
+        const brakingFast = brakeHeld && snap.speedMs > 5;
+        if (brakingFast) {
+          this.brakeCamHoldSec += dt;
+          this.brakeCamReleaseSec = 0;
+        } else {
+          this.brakeCamHoldSec = 0;
+          this.brakeCamReleaseSec += dt;
+        }
+
+        const curCamMode = this.cameraController.getMode();
+        if (curCamMode !== 'brake_closeup' && this.brakeCamHoldSec >= 0.18) {
+          this.cameraController.setDirective({ mode: 'brake_closeup' });
+        } else if (curCamMode === 'brake_closeup' && this.brakeCamReleaseSec >= 0.22) {
+          this.cameraController.setDirective({ mode: 'drive_chase' });
         }
         this.physics.getPosition(this.tmpCarPos);
         this.cameraController.update(dt, this.tmpCarPos, snap.speedMs, 1);
@@ -681,6 +806,7 @@ export class Game {
       lastEventId: this.lastEventId,
       discoveredCount: this.saveManager.getDiscoveredCount(),
       secretMesaUnlocked: mesaProgress.unlocked,
+      pausedByVisibility: this.pausedByVisibility,
       vehicle: this.physics.getVehicleStateSnapshot(),
       renderer: {
         calls: info.render.calls,
@@ -757,6 +883,9 @@ export class Game {
         this.saveManager.seedDiscoveredIds(ids);
         this.ui.refreshFromSave();
         this.publishDiagnostics();
+      },
+      simulateVisibilityChange: (hidden: boolean) => {
+        this.handleVisibilityChange(hidden);
       },
       auditLiveEventContinuity: async (eventId: string, brakeTriggerZ?: number) => {
         await this.textures.whenReady();

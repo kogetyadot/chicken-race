@@ -1953,6 +1953,192 @@ body {
   }
 }
 
+/* ==================== VISIBILITY PAUSE OVERLAY & MESA PROGRESS STRIP ==================== */
+.cr-pause-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 13, 22, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.cr-pause-card {
+  background: var(--cr-cream);
+  color: var(--cr-ink);
+  border: 4px solid var(--cr-ink);
+  border-radius: 20px;
+  box-shadow: 0 10px 0 var(--cr-ink), 0 18px 36px rgba(0, 0, 0, 0.55);
+  padding: 20px 28px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: min(360px, 88vw);
+}
+
+.cr-pause-title {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: 1.4rem;
+  color: var(--cr-ink);
+}
+
+.cr-pause-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #334155;
+}
+
+.cr-mesa-progress-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 2px solid var(--cr-ink);
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--cr-ink);
+}
+
+.cr-mesa-progress-pill--foreshadow {
+  background: linear-gradient(135deg, #fee2e2 0%, #fef08a 100%);
+  border-left: 6px solid var(--cr-red);
+}
+
+.cr-mesa-progress-pill strong {
+  color: var(--cr-red-deep);
+  white-space: nowrap;
+}
+
+/* ==================== TOUCH VS PC LABEL SWITCHING ==================== */
+.cr-touch-only {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .cr-pc-only,
+  .cr-btn-sub-key,
+  .cr-hud-key-tag {
+    display: none !important;
+  }
+
+  .cr-touch-only {
+    display: inline;
+  }
+}
+
+/* ==================== MOBILE PORTRAIT: >= 64px BOTTOM SAFE CLEARANCE ==================== */
+@media (max-width: 767px) and (orientation: portrait) {
+  .cr-hud {
+    padding-bottom: max(64px, calc(24px + var(--safe-bottom)));
+  }
+}
+
+/* ==================== MOBILE LANDSCAPE (844x390): COMPACT RIGHT-SIDE BRAKE PEDAL ==================== */
+@media (max-height: 460px) and (orientation: landscape) {
+  .cr-hud {
+    padding: calc(6px + var(--safe-top)) calc(12px + var(--safe-right))
+      calc(10px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  }
+
+  .cr-hud-top-bar {
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+  }
+
+  .cr-hud-speed-plate {
+    min-width: 126px;
+    padding: 4px 9px;
+    transform: none;
+  }
+
+  .cr-speed-num {
+    font-size: 1.35rem;
+  }
+
+  .cr-heat-row {
+    margin-top: 2px;
+  }
+
+  .cr-hud-odometer-plate {
+    min-width: 136px;
+    padding: 3px 12px 4px;
+  }
+
+  .cr-odo-val {
+    font-size: 1.35rem;
+  }
+
+  .cr-odo-remain-pill {
+    margin-top: 1px;
+    font-size: 0.7rem;
+    padding: 1px 7px;
+  }
+
+  .cr-btn--hud-action,
+  .cr-btn--hud-icon {
+    min-height: 36px;
+    padding: 4px 8px;
+  }
+
+  .cr-hud-bottom-controls {
+    position: fixed;
+    right: max(18px, var(--safe-right));
+    bottom: max(18px, var(--safe-bottom));
+    width: auto;
+    justify-content: flex-end;
+  }
+
+  .cr-brake-pedal {
+    width: 118px;
+    min-width: 118px;
+    max-width: 128px;
+    height: 80px;
+    min-height: 76px;
+    padding: 8px 10px;
+    gap: 6px;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    transform: none;
+  }
+
+  .cr-brake-pedal.is-pressed,
+  .cr-brake-pedal:active {
+    transform: translateY(4px);
+  }
+
+  .cr-pedal-svg-wrap .cr-ui-svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .cr-pedal-copy {
+    align-items: center;
+    text-align: center;
+  }
+
+  .cr-pedal-title {
+    font-size: 1.05rem;
+  }
+
+  .cr-pedal-hint {
+    font-size: 0.62rem;
+    margin-top: 0;
+  }
+}
+
 #cr-title-screen .cr-stat-chip--accent {
   display: none;
 }

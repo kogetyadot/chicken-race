@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { IWorldEventHooks } from '../contracts';
-import { DISTANCE_SIGN_IDS, type DistanceSignId, type ProceduralTextures } from '../assets/ProceduralTextures';
+import {
+  getDistanceSignAtlasUvRect,
+  type DistanceSignId,
+  type ProceduralTextures,
+} from '../assets/ProceduralTextures';
 import type { MaterialLibrary } from '../assets/MaterialLibrary';
 import type { BurstParticleType, ParticleSystem } from '../systems/ParticleSystem';
 import { createSeededRandom, randRange } from '../utils/random';
@@ -68,7 +72,9 @@ export class CanyonWorld implements IWorldEventHooks {
   private iceOverlayMesh!: THREE.Mesh;
 
   // Animated environment elements
-  private readonly cloudGroups: Array<{ group: THREE.Group; speed: number; baseZ: number }> = [];
+  private cloudInstMesh!: THREE.InstancedMesh;
+  private readonly cloudDummy = new THREE.Object3D();
+  private readonly cloudItems: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; speed: number }> = [];
   private readonly condors: Array<{
     group: THREE.Group;
     leftWing: THREE.Object3D;
@@ -344,12 +350,19 @@ export class CanyonWorld implements IWorldEventHooks {
     const pulse = 0.5 + 0.5 * Math.sin(this.elapsedTime * 11.0);
     this.materials.hazardBeaconMat.emissiveIntensity = 0.5 + pulse * 3.2;
 
-    // 3. Slowly drifting canyon clouds
-    for (const c of this.cloudGroups) {
-      c.group.position.x += c.speed * safeDt;
-      if (c.group.position.x > 260) {
-        c.group.position.x = -260;
+    // 3. Slowly drifting canyon clouds (single InstancedMesh draw call!)
+    if (this.cloudInstMesh) {
+      for (let i = 0; i < this.cloudItems.length; i++) {
+        const c = this.cloudItems[i];
+        c.x += c.speed * safeDt;
+        if (c.x > 260) c.x = -260;
+        this.cloudDummy.position.set(c.x, c.y, c.z);
+        this.cloudDummy.rotation.set(0, 0, 0);
+        this.cloudDummy.scale.set(c.sx, c.sy, c.sz);
+        this.cloudDummy.updateMatrix();
+        this.cloudInstMesh.setMatrixAt(i, this.cloudDummy.matrix);
       }
+      this.cloudInstMesh.instanceMatrix.needsUpdate = true;
     }
 
     // 4. Circling canyon condors high over the chasm
@@ -740,16 +753,20 @@ export class CanyonWorld implements IWorldEventHooks {
     ledgeGeos.forEach((g) => g.dispose());
     this.root.add(new THREE.Mesh(mergedLedges, this.materials.mesaStrataWarm));
 
-    // Wide desert mesa top wings flanking the highway (z = -30 .. 92m)
+    // Wide desert mesa top wings flanking the highway (z = -30 .. 92m) — merged into 1 draw call!
+    const wingGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(13.5, 0.5, 122)),
-        this.materials.gravelShoulder
-      );
-      wing.position.set(side * 11.15, -0.26, 31);
-      wing.receiveShadow = true;
-      this.root.add(wing);
+      const wg = new THREE.BoxGeometry(13.5, 0.5, 122);
+      wg.translate(side * 11.15, -0.26, 31);
+      wingGeos.push(wg);
     }
+    const mergedWings = new THREE.Mesh(
+      this.trackGeo(mergeGeometries(wingGeos, false)!),
+      this.materials.gravelShoulder
+    );
+    mergedWings.receiveShadow = true;
+    wingGeos.forEach((g) => g.dispose());
+    this.root.add(mergedWings);
 
     // 2. Tiltable Highway Rig (`roadTiltPivot` -> `roadTiltContent`)
     this.roadTiltPivot.add(this.roadTiltContent);
@@ -765,14 +782,19 @@ export class CanyonWorld implements IWorldEventHooks {
     mainRoadMesh.position.set(0, 0.0, 32.0);
     mainRoadMesh.receiveShadow = true;
 
-    // Gravel shoulder strips alongside the asphalt (`x = ±5.6m`)
-    const shoulderGeo = this.trackGeo(new THREE.BoxGeometry(2.6, 0.36, mainDeckLength));
-    const leftShoulder = new THREE.Mesh(shoulderGeo, this.materials.gravelShoulder);
-    leftShoulder.position.set(5.65, -0.185, 32.0);
-    leftShoulder.receiveShadow = true;
-    const rightShoulder = new THREE.Mesh(shoulderGeo, this.materials.gravelShoulder);
-    rightShoulder.position.set(-5.65, -0.185, 32.0);
-    rightShoulder.receiveShadow = true;
+    // Gravel shoulder strips alongside the asphalt (`x = ±5.65m`) — merged into 1 draw call!
+    const mainShoulderGeos: THREE.BufferGeometry[] = [];
+    for (const sx of [5.65, -5.65]) {
+      const sg = new THREE.BoxGeometry(2.6, 0.36, mainDeckLength);
+      sg.translate(sx, -0.185, 32.0);
+      mainShoulderGeos.push(sg);
+    }
+    const mergedMainShoulders = new THREE.Mesh(
+      this.trackGeo(mergeGeometries(mainShoulderGeos, false)!),
+      this.materials.gravelShoulder
+    );
+    mergedMainShoulders.receiveShadow = true;
+    mainShoulderGeos.forEach((g) => g.dispose());
 
     // Structural roadbed girder slab underneath so seesaw tilt (`E08`) looks solid from below!
     const roadBed = new THREE.Mesh(
@@ -790,8 +812,7 @@ export class CanyonWorld implements IWorldEventHooks {
 
     this.mainRoadSurfaceGroup.add(
       mainRoadMesh,
-      leftShoulder,
-      rightShoulder,
+      mergedMainShoulders,
       roadBed,
       startGridMesh
     );
@@ -806,11 +827,17 @@ export class CanyonWorld implements IWorldEventHooks {
     cliffRoadMesh.position.set(0, 0.0, 5.0);
     cliffRoadMesh.receiveShadow = true;
 
-    const cliffShoulderGeo = this.trackGeo(new THREE.BoxGeometry(2.6, 0.36, 10.0));
-    const cliffShoulderL = new THREE.Mesh(cliffShoulderGeo, this.materials.gravelShoulder);
-    cliffShoulderL.position.set(5.65, -0.185, 5.0);
-    const cliffShoulderR = new THREE.Mesh(cliffShoulderGeo, this.materials.gravelShoulder);
-    cliffShoulderR.position.set(-5.65, -0.185, 5.0);
+    const cliffShoulderGeos: THREE.BufferGeometry[] = [];
+    for (const sx of [5.65, -5.65]) {
+      const sg = new THREE.BoxGeometry(2.6, 0.36, 10.0);
+      sg.translate(sx, -0.185, 5.0);
+      cliffShoulderGeos.push(sg);
+    }
+    const mergedCliffShoulders = new THREE.Mesh(
+      this.trackGeo(mergeGeometries(cliffShoulderGeos, false)!),
+      this.materials.gravelShoulder
+    );
+    cliffShoulderGeos.forEach((g) => g.dispose());
 
     // Monumental 14m-deep overhanging red-rock cliff nose under z = 90..100m
     const cliffRockBlock = new THREE.Mesh(
@@ -821,7 +848,7 @@ export class CanyonWorld implements IWorldEventHooks {
     cliffRockBlock.castShadow = true;
     cliffRockBlock.receiveShadow = true;
 
-    this.cliffSlabGroup.add(cliffRoadMesh, cliffShoulderL, cliffShoulderR, cliffRockBlock);
+    this.cliffSlabGroup.add(cliffRoadMesh, mergedCliffShoulders, cliffRockBlock);
     this.roadTiltContent.add(this.cliffSlabGroup);
 
     // 4. Special Highway Surface Overlays (`E03` Conveyor & `E21` Ice Sheet)
@@ -912,13 +939,19 @@ export class CanyonWorld implements IWorldEventHooks {
     const railLen = railEndZ - railStartZ;
     const railCenterZ = (railStartZ + railEndZ) * 0.5;
 
-    const beamGeo = this.trackGeo(new THREE.BoxGeometry(0.12, 0.28, railLen));
+    const railBeamGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
-      const beam = new THREE.Mesh(beamGeo, this.materials.guardrailSteel);
-      beam.position.set(side * 4.78, 0.56, railCenterZ);
-      beam.castShadow = true;
-      this.roadTiltContent.add(beam);
+      const bg = new THREE.BoxGeometry(0.12, 0.28, railLen);
+      bg.translate(side * 4.78, 0.56, railCenterZ);
+      railBeamGeos.push(bg);
     }
+    const mergedRailBeams = new THREE.Mesh(
+      this.trackGeo(mergeGeometries(railBeamGeos, false)!),
+      this.materials.guardrailSteel
+    );
+    mergedRailBeams.castShadow = true;
+    railBeamGeos.forEach((g) => g.dispose());
+    this.roadTiltContent.add(mergedRailBeams);
 
     // Instanced Guardrail Posts (single draw call for 56 posts!)
     const postSpacing = 4.0;
@@ -944,72 +977,112 @@ export class CanyonWorld implements IWorldEventHooks {
     this.roadTiltContent.add(postInst);
 
     // 3. Distance Marker Signposts every 10m (`10m`..`90m`) + `DANGER! CLIFF 100m` & Blinking Beacons
-    const meterPlateGeo = this.trackGeo(new THREE.BoxGeometry(1.55, 0.96, 0.08));
-    const dangerPlateGeo = this.trackGeo(new THREE.BoxGeometry(2.5, 1.05, 0.1));
-    const beaconGeo = this.trackGeo(new THREE.SphereGeometry(0.18, 12, 10));
-
+    // All sign faces share ONE distanceSignAtlasMat via remapped atlas UVs -> 2 draw calls total instead of 14!
     const roadPoleGeos: THREE.BufferGeometry[] = [];
     const cliffPoleGeos: THREE.BufferGeometry[] = [];
+    const roadSignGeos: THREE.BufferGeometry[] = [];
+    const cliffSignGeos: THREE.BufferGeometry[] = [];
+    const cliffBeaconGeos: THREE.BufferGeometry[] = [];
+
+    const makeAtlasSignGeo = (
+      width: number,
+      height: number,
+      depth: number,
+      id: DistanceSignId,
+      worldX: number,
+      worldY: number,
+      worldZ: number,
+      yaw: number,
+      localZOffset: number
+    ): THREE.BufferGeometry => {
+      const geo = new THREE.BoxGeometry(width, height, depth);
+      const rect = getDistanceSignAtlasUvRect(id);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        uv.setXY(
+          i,
+          rect.u0 + u * (rect.u1 - rect.u0),
+          rect.v0 + v * (rect.v1 - rect.v0)
+        );
+      }
+      uv.needsUpdate = true;
+      geo.translate(0, worldY, localZOffset);
+      geo.rotateY(yaw);
+      geo.translate(worldX, 0, worldZ);
+      return geo;
+    };
 
     for (let m = 10; m <= 90; m += 10) {
       const id = `${m}m` as DistanceSignId;
       const sides = m === 50 || m >= 80 ? [-1, 1] : [-1];
       for (const side of sides) {
-        const signGroup = new THREE.Group();
         const yaw = Math.PI + side * 0.18;
-        signGroup.position.set(side * 5.65, 0, m >= 90 ? m - 90 : m);
-        signGroup.rotation.y = yaw;
+        const gz = m >= 90 ? m - 90 : m;
+        const gx = side * 5.65;
 
-        // Offset plate +0.085m along local +Z (facing oncoming driver) so pole NEVER pierces sign face!
-        const plate = new THREE.Mesh(meterPlateGeo, this.materials.getDistanceSignMaterial(id));
-        plate.position.set(0, 1.95, 0.085);
-        signGroup.add(plate);
-
+        const plateGeo = makeAtlasSignGeo(1.55, 0.96, 0.08, id, gx, 1.95, gz, yaw, 0.085);
         const pg = new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8);
-        pg.translate(side * 5.65, 1.05, m >= 90 ? m - 90 : m);
+        pg.translate(gx, 1.05, gz);
 
         if (m === 90) {
-          const beacon = new THREE.Mesh(beaconGeo, this.materials.hazardBeaconMat);
-          beacon.position.set(0, 2.6, 0.06);
-          signGroup.add(beacon);
+          const bg = new THREE.SphereGeometry(0.18, 10, 8);
+          bg.translate(0, 2.6, 0.06);
+          bg.rotateY(yaw);
+          bg.translate(gx, 0, gz);
+          cliffBeaconGeos.push(bg);
         }
 
         if (m >= 90) {
+          cliffSignGeos.push(plateGeo);
           cliffPoleGeos.push(pg);
-          this.cliffSlabGroup.add(signGroup);
         } else {
+          roadSignGeos.push(plateGeo);
           roadPoleGeos.push(pg);
-          this.roadTiltContent.add(signGroup);
         }
       }
     }
 
     // Urgent `DANGER! CLIFF 100m` signs + blinking beacons at `z = 96.5m` on both shoulders
     for (const side of [-1, 1]) {
-      const dangerGroup = new THREE.Group();
       const yaw = Math.PI + side * 0.22;
-      dangerGroup.position.set(side * 5.55, 0, 6.5);
-      dangerGroup.rotation.y = yaw;
+      const gx = side * 5.55;
+      const gz = 6.5;
 
       for (const lx of [-0.75, 0.75]) {
         const pg = new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8);
         pg.translate(lx, 1.05, 0);
         pg.rotateY(yaw);
-        pg.translate(side * 5.55, 0, 6.5);
+        pg.translate(gx, 0, gz);
         cliffPoleGeos.push(pg);
       }
 
-      const plate = new THREE.Mesh(
-        dangerPlateGeo,
-        this.materials.getDistanceSignMaterial('DANGER! CLIFF 100m')
+      cliffSignGeos.push(
+        makeAtlasSignGeo(2.5, 1.05, 0.1, 'DANGER! CLIFF 100m', gx, 1.95, gz, yaw, 0.09)
       );
-      plate.position.set(0, 1.95, 0.09);
 
-      const beacon = new THREE.Mesh(beaconGeo, this.materials.hazardBeaconMat);
-      beacon.position.set(0, 2.66, 0.07);
+      const bg = new THREE.SphereGeometry(0.18, 10, 8);
+      bg.translate(0, 2.66, 0.07);
+      bg.rotateY(yaw);
+      bg.translate(gx, 0, gz);
+      cliffBeaconGeos.push(bg);
+    }
 
-      dangerGroup.add(plate, beacon);
-      this.cliffSlabGroup.add(dangerGroup);
+    if (roadSignGeos.length > 0) {
+      const mergedRoadSigns = this.trackGeo(mergeGeometries(roadSignGeos, false)!);
+      roadSignGeos.forEach((g) => g.dispose());
+      this.roadTiltContent.add(new THREE.Mesh(mergedRoadSigns, this.materials.distanceSignAtlasMat));
+    }
+    if (cliffSignGeos.length > 0) {
+      const mergedCliffSigns = this.trackGeo(mergeGeometries(cliffSignGeos, false)!);
+      cliffSignGeos.forEach((g) => g.dispose());
+      this.cliffSlabGroup.add(new THREE.Mesh(mergedCliffSigns, this.materials.distanceSignAtlasMat));
+    }
+    if (cliffBeaconGeos.length > 0) {
+      const mergedBeacons = this.trackGeo(mergeGeometries(cliffBeaconGeos, false)!);
+      cliffBeaconGeos.forEach((g) => g.dispose());
+      this.cliffSlabGroup.add(new THREE.Mesh(mergedBeacons, this.materials.hazardBeaconMat));
     }
 
     if (roadPoleGeos.length > 0) {
@@ -1116,35 +1189,52 @@ export class CanyonWorld implements IWorldEventHooks {
   private buildCloudsAndCondors(): void {
     const rng = createSeededRandom(909);
 
-    for (let i = 0; i < 10; i++) {
-      const cloud = new THREE.Group();
-      const puffs = 4 + (i % 3);
-      const puffGeos: THREE.BufferGeometry[] = [];
-      for (let p = 0; p < puffs; p++) {
-        const g = new THREE.IcosahedronGeometry(1, 2);
-        const rx = (p - (puffs - 1) * 0.5) * 7.5;
-        const ry = Math.sin((p / puffs) * Math.PI) * 3.2;
-        const rz = (rng() - 0.5) * 4.0;
-        const sc = 5.5 + Math.sin((p + 0.5 / puffs) * Math.PI) * 4.2;
-        g.scale(sc * 1.35, sc * 0.72, sc * 0.95);
-        g.translate(rx, ry, rz);
-        puffGeos.push(g);
-      }
-      const mergedCloudGeo = this.trackGeo(mergeGeometries(puffGeos, false)!);
-      puffGeos.forEach((g) => g.dispose());
-      cloud.add(new THREE.Mesh(mergedCloudGeo, this.materials.cloudCream));
+    // Build 1 stylized 5-puff cloud template and render all 10 drifting clouds in 1 InstancedMesh draw call!
+    const puffGeos: THREE.BufferGeometry[] = [];
+    for (let p = 0; p < 5; p++) {
+      const g = new THREE.IcosahedronGeometry(1, 2);
+      const rx = (p - 2) * 7.2;
+      const ry = Math.sin((p / 5) * Math.PI) * 3.1;
+      const rz = (p % 2 === 0 ? 1 : -1) * 1.4;
+      const sc = 5.4 + Math.sin(((p + 0.5) / 5) * Math.PI) * 4.1;
+      g.scale(sc * 1.35, sc * 0.72, sc * 0.95);
+      g.translate(rx, ry, rz);
+      puffGeos.push(g);
+    }
+    const cloudTemplateGeo = this.trackGeo(mergeGeometries(puffGeos, false)!);
+    puffGeos.forEach((g) => g.dispose());
 
+    const cloudCount = 10;
+    this.cloudInstMesh = new THREE.InstancedMesh(
+      cloudTemplateGeo,
+      this.materials.cloudCream,
+      cloudCount
+    );
+    this.cloudInstMesh.frustumCulled = false;
+
+    for (let i = 0; i < cloudCount; i++) {
       const cx = randRange(rng, -220, 220);
       const cy = randRange(rng, 48, 86);
       const cz = randRange(rng, 35, 290);
-      cloud.position.set(cx, cy, cz);
-      this.root.add(cloud);
-      this.cloudGroups.push({
-        group: cloud,
+      const sx = randRange(rng, 0.78, 1.24);
+      const sy = randRange(rng, 0.82, 1.16);
+      const sz = randRange(rng, 0.8, 1.2);
+      this.cloudItems.push({
+        x: cx,
+        y: cy,
+        z: cz,
+        sx,
+        sy,
+        sz,
         speed: randRange(rng, 1.4, 3.2),
-        baseZ: cz,
       });
+      this.cloudDummy.position.set(cx, cy, cz);
+      this.cloudDummy.scale.set(sx, sy, sz);
+      this.cloudDummy.updateMatrix();
+      this.cloudInstMesh.setMatrixAt(i, this.cloudDummy.matrix);
     }
+    this.cloudInstMesh.instanceMatrix.needsUpdate = true;
+    this.root.add(this.cloudInstMesh);
 
     // 2 Circling Canyon Condors high over the chasm beyond z = 100m
     const bodyGeo = this.trackGeo(new THREE.ConeGeometry(0.28, 1.4, 6));

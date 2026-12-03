@@ -6,3 +6,4 @@ playwright-report/
 artifacts/pass-*/
 artifacts/e2e/
 artifacts/canvas-inspection/
+review_package/

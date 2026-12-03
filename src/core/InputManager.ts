@@ -15,10 +15,16 @@ export class InputManager {
   private wasBraking = false;
   private callbacks: InputCallbacks;
   private allowCanvasBrake = false;
+  private readonly abortController = new AbortController();
 
   constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks = {}) {
     this.callbacks = callbacks;
     this.bindEvents(canvas);
+  }
+
+  public dispose(): void {
+    this.abortController.abort();
+    this.resetAll();
   }
 
   public setCallbacks(callbacks: InputCallbacks): void {
@@ -83,45 +89,59 @@ export class InputManager {
   }
 
   private bindEvents(canvas: HTMLCanvasElement): void {
-    window.addEventListener('keydown', (e) => {
-      this.callbacks.onUserGesture?.();
-      if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') {
-        this.rawKeyDown = true;
-        if (!this.allowCanvasBrake || this.ignoreKeyUntilRelease) {
-          return;
-        }
-        e.preventDefault();
-        this.keyBrake = true;
-        this.syncBrakeEdges();
-      } else if (e.code === 'KeyH') {
-        if (!e.repeat && this.allowCanvasBrake) {
-          this.callbacks.onHorn?.();
-        }
-      }
-    });
+    const { signal } = this.abortController;
 
-    window.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') {
-        this.rawKeyDown = false;
-        this.ignoreKeyUntilRelease = false;
-        this.keyBrake = false;
-        this.syncBrakeEdges();
-      }
-    });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        this.callbacks.onUserGesture?.();
+        if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+          this.rawKeyDown = true;
+          if (!this.allowCanvasBrake || this.ignoreKeyUntilRelease) {
+            return;
+          }
+          e.preventDefault();
+          this.keyBrake = true;
+          this.syncBrakeEdges();
+        } else if (e.code === 'KeyH') {
+          if (!e.repeat && this.allowCanvasBrake) {
+            this.callbacks.onHorn?.();
+          }
+        }
+      },
+      { signal }
+    );
 
-    canvas.addEventListener('pointerdown', (e) => {
-      this.callbacks.onUserGesture?.();
-      if (!this.allowCanvasBrake) return;
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this.activePointerId = e.pointerId;
-      this.canvasPointerBrake = true;
-      try {
-        canvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture errors on synthetic events
-      }
-      this.syncBrakeEdges();
-    });
+    window.addEventListener(
+      'keyup',
+      (e) => {
+        if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+          this.rawKeyDown = false;
+          this.ignoreKeyUntilRelease = false;
+          this.keyBrake = false;
+          this.syncBrakeEdges();
+        }
+      },
+      { signal }
+    );
+
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.callbacks.onUserGesture?.();
+        if (!this.allowCanvasBrake) return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        this.activePointerId = e.pointerId;
+        this.canvasPointerBrake = true;
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore capture errors on synthetic events
+        }
+        this.syncBrakeEdges();
+      },
+      { signal }
+    );
 
     const releasePointer = (e: PointerEvent) => {
       if (this.activePointerId === null || e.pointerId === this.activePointerId) {
@@ -131,24 +151,32 @@ export class InputManager {
       }
     };
 
-    canvas.addEventListener('pointerup', releasePointer);
-    canvas.addEventListener('pointercancel', releasePointer);
-    canvas.addEventListener('lostpointercapture', releasePointer);
+    canvas.addEventListener('pointerup', releasePointer, { signal });
+    canvas.addEventListener('pointercancel', releasePointer, { signal });
+    canvas.addEventListener('lostpointercapture', releasePointer, { signal });
 
-    window.addEventListener('blur', () => {
-      this.rawKeyDown = false;
-      this.ignoreKeyUntilRelease = false;
-      this.resetAll();
-      this.callbacks.onBrakeRelease?.();
-    });
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
+    window.addEventListener(
+      'blur',
+      () => {
         this.rawKeyDown = false;
         this.ignoreKeyUntilRelease = false;
         this.resetAll();
         this.callbacks.onBrakeRelease?.();
-      }
-    });
+      },
+      { signal }
+    );
+
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) {
+          this.rawKeyDown = false;
+          this.ignoreKeyUntilRelease = false;
+          this.resetAll();
+          this.callbacks.onBrakeRelease?.();
+        }
+      },
+      { signal }
+    );
   }
 }

@@ -95,8 +95,75 @@ export class HeroCar {
     this.buildCockpitAndDriver();
     this.buildVisualEffectProps();
     this.setupWorldAnchors();
+    this.optimizeStaticChassisMeshes();
 
     this.root.add(this.chassisGroup);
+  }
+
+  /**
+   * Merges static direct-child meshes that share the exact same material inside each
+   * rigid group, preserving all animated/detachable sub-groups and FX.
+   */
+  private optimizeStaticChassisMeshes(): void {
+    const groupsToBatch: THREE.Group[] = [
+      this.chassisGroup,
+      this.hoodPart,
+      this.frontBumperPart,
+      this.rearSpoilerPart,
+      this.blowerScoopGroup,
+      this.driverTorsoGroup,
+      this.driverHeadGroup,
+      this.steeringWheelGroup,
+    ];
+    for (const group of groupsToBatch) {
+      this.batchGroupByMaterial(group);
+    }
+  }
+
+  private batchGroupByMaterial(group: THREE.Group): void {
+    group.updateMatrixWorld(true);
+    const byMaterial = new Map<THREE.Material, THREE.Mesh[]>();
+
+    for (const child of [...group.children]) {
+      if (!(child instanceof THREE.Mesh)) continue;
+      if (Array.isArray(child.material)) continue;
+      const list = byMaterial.get(child.material) ?? [];
+      list.push(child);
+      byMaterial.set(child.material, list);
+    }
+
+    for (const [mat, meshes] of byMaterial.entries()) {
+      if (meshes.length <= 1) continue;
+      const geos: THREE.BufferGeometry[] = [];
+      let castShadow = false;
+      let receiveShadow = false;
+
+      for (const m of meshes) {
+        m.updateMatrix();
+        const cloned = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        cloned.applyMatrix4(m.matrix);
+        // Strip mismatched optional attributes if any, keep position/normal/uv
+        if (!cloned.attributes.uv) {
+          const count = cloned.attributes.position.count;
+          cloned.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+        }
+        geos.push(cloned);
+        if (m.castShadow) castShadow = true;
+        if (m.receiveShadow) receiveShadow = true;
+      }
+
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+
+      for (const m of meshes) {
+        group.remove(m);
+      }
+      const batched = new THREE.Mesh(this.trackGeo(merged), mat);
+      batched.castShadow = castShadow;
+      batched.receiveShadow = receiveShadow;
+      group.add(batched);
+    }
   }
 
   public setDriverPose(pose: DriverPose): void {
@@ -301,30 +368,30 @@ export class HeroCar {
     );
     sidewallGeo.rotateY(Math.PI / 2);
 
-    const rimDishGeo = this.trackGeo(
-      new THREE.CylinderGeometry(0.24, 0.24, HeroCar.WHEEL_WIDTH + 0.015, 16)
-    );
-    rimDishGeo.rotateZ(Math.PI / 2);
+    const rimParts: THREE.BufferGeometry[] = [];
+    const rimDishBase = new THREE.CylinderGeometry(0.24, 0.24, HeroCar.WHEEL_WIDTH + 0.015, 16);
+    rimDishBase.rotateZ(Math.PI / 2);
+    rimParts.push(rimDishBase.index ? rimDishBase.toNonIndexed() : rimDishBase.clone());
+    rimDishBase.dispose();
+    for (let s = 0; s < 3; s++) {
+      const sg = new THREE.BoxGeometry(HeroCar.WHEEL_WIDTH + 0.025, 0.042, 0.42);
+      sg.rotateX((s * Math.PI) / 3);
+      rimParts.push(sg.index ? sg.toNonIndexed() : sg.clone());
+      sg.dispose();
+    }
+    const mergedRimGeo = this.trackGeo(mergeGeometries(rimParts, false)!);
+    rimParts.forEach((g) => g.dispose());
 
     const hubCapGeo = this.trackGeo(
       new THREE.CylinderGeometry(0.08, 0.09, HeroCar.WHEEL_WIDTH + 0.045, 10)
     );
     hubCapGeo.rotateZ(Math.PI / 2);
 
-    const spokeGeos: THREE.BufferGeometry[] = [];
-    for (let s = 0; s < 3; s++) {
-      const sg = new THREE.BoxGeometry(HeroCar.WHEEL_WIDTH + 0.025, 0.042, 0.42);
-      sg.rotateX((s * Math.PI) / 3);
-      spokeGeos.push(sg);
-    }
-    const mergedSpokesGeo = this.trackGeo(mergeGeometries(spokeGeos, false)!);
-    spokeGeos.forEach((g) => g.dispose());
-
     const caliperGeo = this.trackGeo(new THREE.BoxGeometry(0.12, 0.17, 0.14));
 
     const makeMergedTireGeo = (isLeft: boolean) => {
-      const tg = tireGeo.clone();
-      const sw = sidewallGeo.clone();
+      const tg = tireGeo.index ? tireGeo.toNonIndexed() : tireGeo.clone();
+      const sw = sidewallGeo.index ? sidewallGeo.toNonIndexed() : sidewallGeo.clone();
       sw.translate(isLeft ? HeroCar.WHEEL_WIDTH * 0.42 : -HeroCar.WHEEL_WIDTH * 0.42, 0, 0);
       const merged = this.trackGeo(mergeGeometries([tg, sw], false)!);
       tg.dispose();
@@ -354,11 +421,8 @@ export class HeroCar {
       tire.castShadow = true;
       spinGroup.add(tire);
 
-      const rim = new THREE.Mesh(rimDishGeo, this.materials.wheelRimChrome);
+      const rim = new THREE.Mesh(mergedRimGeo, this.materials.wheelRimChrome);
       spinGroup.add(rim);
-
-      const spokes = new THREE.Mesh(mergedSpokesGeo, this.materials.carChrome);
-      spinGroup.add(spokes);
 
       const hub = new THREE.Mesh(hubCapGeo, this.materials.carBodyRed);
       spinGroup.add(hub);

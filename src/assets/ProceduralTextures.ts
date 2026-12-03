@@ -26,11 +26,30 @@ export const DISTANCE_SIGN_IDS: readonly DistanceSignId[] = [
   'DANGER! CLIFF 100m',
 ] as const;
 
+export function getDistanceSignAtlasUvRect(id: DistanceSignId): {
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+} {
+  const idx = Math.max(0, DISTANCE_SIGN_IDS.indexOf(id));
+  const cols = 2;
+  const rows = 5;
+  const col = idx % cols;
+  const row = Math.floor(idx / cols);
+  // Canvas row 0 is at top -> UV v = 1.0 in Three.js flipY=true textures
+  const u0 = col / cols;
+  const u1 = (col + 1) / cols;
+  const v1 = 1 - row / rows;
+  const v0 = 1 - (row + 1) / rows;
+  return { u0, v0, u1, v1 };
+}
+
 /**
  * Loads the 3 stylized environment textures (`canyon_rock.jpg`, `desert_ground.jpg`,
  * `canyon_horizon.jpg`) with instant procedural Canvas fallbacks so meshes NEVER render
  * black while images decode, plus crisp procedural CanvasTextures for highway markings,
- * cliff hazard zones, scrolling conveyor chevrons, ice, decals, signs, and Miracle Mesa art.
+ * cliff hazard zones, scrolling conveyor chevrons, ice, decals, sign atlas, and Miracle Mesa art.
  */
 export class ProceduralTextures {
   public readonly canyonRock: THREE.Texture;
@@ -47,7 +66,7 @@ export class ProceduralTextures {
   public readonly gantryBanner: THREE.CanvasTexture;
   public readonly miracleLandingPad: THREE.CanvasTexture;
   public readonly miracleBanner: THREE.CanvasTexture;
-  public readonly distanceSigns: ReadonlyMap<DistanceSignId, THREE.CanvasTexture>;
+  public readonly distanceSignAtlas: THREE.CanvasTexture;
 
   private readonly readyPromise: Promise<void>;
   private readonly allTextures: THREE.Texture[] = [];
@@ -86,12 +105,7 @@ export class ProceduralTextures {
     this.gantryBanner = this.buildGantryBannerTexture(aniso);
     this.miracleLandingPad = this.buildMiracleLandingPadTexture(aniso);
     this.miracleBanner = this.buildMiracleBannerTexture(aniso);
-
-    const signMap = new Map<DistanceSignId, THREE.CanvasTexture>();
-    for (const id of DISTANCE_SIGN_IDS) {
-      signMap.set(id, this.buildDistanceSignTexture(id, aniso));
-    }
-    this.distanceSigns = signMap;
+    this.distanceSignAtlas = this.buildDistanceSignAtlasTexture(aniso);
   }
 
   /** Resolves once external JPG textures have finished loading (or gracefully fallen back). */
@@ -686,75 +700,93 @@ export class ProceduralTextures {
     return this.registerCanvasTexture(canvas, anisotropy);
   }
 
-  private buildDistanceSignTexture(id: DistanceSignId, anisotropy: number): THREE.CanvasTexture {
-    const isDangerCliff = id === 'DANGER! CLIFF 100m';
-    const meters = parseInt(id, 10);
-    const [canvas, ctx] = this.createCanvas(isDangerCliff ? 512 : 256, 160);
-    const w = canvas.width;
-    const h = canvas.height;
+  private buildDistanceSignAtlasTexture(anisotropy: number): THREE.CanvasTexture {
+    const cols = 2;
+    const rows = 5;
+    const cellW = 512;
+    const cellH = 160;
+    const [canvas, ctx] = this.createCanvas(cols * cellW, rows * cellH);
 
-    if (isDangerCliff) {
-      // Urgent black & yellow hazard border + crimson warning center
-      ctx.fillStyle = '#18181B';
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#FACC15';
-      for (let x = -40; x < w + 40; x += 36) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 18, 0);
-        ctx.lineTo(x - 10, h);
-        ctx.lineTo(x - 28, h);
-        ctx.closePath();
-        ctx.fill();
+    DISTANCE_SIGN_IDS.forEach((id, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const ox = col * cellW;
+      const oy = row * cellH;
+      const w = cellW;
+      const h = cellH;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, oy, w, h);
+      ctx.clip();
+      ctx.translate(ox, oy);
+
+      const isDangerCliff = id === 'DANGER! CLIFF 100m';
+      const meters = parseInt(id, 10);
+
+      if (isDangerCliff) {
+        ctx.fillStyle = '#18181B';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#FACC15';
+        for (let x = -40; x < w + 40; x += 36) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x + 18, 0);
+          ctx.lineTo(x - 10, h);
+          ctx.lineTo(x - 28, h);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(18, 18, w - 36, h - 36);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(22, 22, w - 44, h - 44);
+
+        ctx.fillStyle = '#FDE047';
+        ctx.font = '900 44px Impact, "Arial Black", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('! DANGER !', w / 2, 58);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 48px Impact, "Arial Black", sans-serif';
+        ctx.fillText('CLIFF 100m', w / 2, 112);
+      } else {
+        let bg = '#15803D';
+        let fg = '#FFFFFF';
+        let border = '#FFFFFF';
+        let subLabel = 'REMAIN ' + (100 - meters) + 'm';
+        if (meters >= 90) {
+          bg = '#DC2626';
+          fg = '#FEF08A';
+          border = '#FACC15';
+          subLabel = 'BRAKE NOW!!';
+        } else if (meters >= 60) {
+          bg = '#F59E0B';
+          fg = '#18181B';
+          border = '#18181B';
+          subLabel = 'CLIFF ' + (100 - meters) + 'm';
+        }
+
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(10, 10, w - 20, h - 20);
+
+        ctx.fillStyle = fg;
+        ctx.font = '900 78px Impact, "Arial Black", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(id, w / 2, 68);
+
+        ctx.font = '900 28px "Arial Black", sans-serif';
+        ctx.fillText(subLabel, w / 2, 128);
       }
-      ctx.fillStyle = '#DC2626';
-      ctx.fillRect(18, 18, w - 36, h - 36);
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(22, 22, w - 44, h - 44);
 
-      ctx.fillStyle = '#FDE047';
-      ctx.font = '900 44px Impact, "Arial Black", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('⚠ DANGER! ⚠', w / 2, 58);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 48px Impact, "Arial Black", sans-serif';
-      ctx.fillText('CLIFF 100m', w / 2, 112);
-    } else {
-      // Color-coded escalation: 10..50m highway green, 60..80m amber warning, 90m crimson alert
-      let bg = '#15803D';
-      let fg = '#FFFFFF';
-      let border = '#FFFFFF';
-      let subLabel = 'REMAIN ' + (100 - meters) + 'm';
-      if (meters >= 90) {
-        bg = '#DC2626';
-        fg = '#FEF08A';
-        border = '#FACC15';
-        subLabel = 'BRAKE NOW!!';
-      } else if (meters >= 60) {
-        bg = '#F59E0B';
-        fg = '#18181B';
-        border = '#18181B';
-        subLabel = 'CLIFF ' + (100 - meters) + 'm';
-      }
-
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 8;
-      ctx.strokeRect(8, 8, w - 16, h - 16);
-
-      ctx.fillStyle = fg;
-      ctx.font = '900 76px Impact, "Arial Black", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(id, w / 2, 68);
-
-      ctx.font = '900 24px "Arial Black", sans-serif';
-      ctx.fillText(subLabel, w / 2, 128);
-    }
+      ctx.restore();
+    });
 
     return this.registerCanvasTexture(canvas, anisotropy);
   }

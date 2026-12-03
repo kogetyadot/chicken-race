@@ -26,6 +26,7 @@ export interface UIManagerCallbacks {
   onStartRun?: () => void;
   onRetryRun?: () => void;
   onReturnToTitle?: () => void;
+  onResumeFromPause?: () => void;
   onBrakeChange?: (pressed: boolean) => void;
   onHornTrigger?: () => void;
   onToggleMute?: (muted: boolean) => void;
@@ -142,12 +143,17 @@ export class UIManager {
   private calloutSubEl!: HTMLElement;
 
   private resultScreenEl!: HTMLElement;
+  private pauseOverlayEl!: HTMLElement;
   private encyclopediaModalEl!: HTMLElement;
   private encyclopediaStatsEl!: HTMLElement;
   private encyclopediaTabsEl!: HTMLElement;
   private encyclopediaGridEl!: HTMLElement;
   private encyclopediaDetailEl!: HTMLElement;
   private encyclopediaFooterResetEl!: HTMLElement;
+
+  private pauseVisible = false;
+  private resultOpenedAtMs = 0;
+  private lastUiButtonAtMs = 0;
 
   private calloutTimer: number | null = null;
   private calloutRemainingSec = 0;
@@ -267,7 +273,8 @@ export class UIManager {
             <div class="cr-title-cta-row">
               <button type="button" class="cr-btn cr-btn--primary cr-btn--hero" id="cr-btn-start">
                 <span class="cr-btn-main-label">レース開始！</span>
-                <span class="cr-btn-sub-key">SPACE / TAP</span>
+                <span class="cr-btn-sub-key">SPACE</span>
+                <span class="cr-touch-only cr-btn-touch-tag">タップでスタート</span>
               </button>
             </div>
 
@@ -347,7 +354,10 @@ export class UIManager {
               <span class="cr-pedal-svg-wrap">${getUiIconSvg('brakePedal')}</span>
               <span class="cr-pedal-copy">
                 <strong class="cr-pedal-title">BRAKE</strong>
-                <small class="cr-pedal-hint">SPACE / 長押し：ブレーキ</small>
+                <small class="cr-pedal-hint">
+                  <span class="cr-pc-only">SPACE / 長押し：ブレーキ</span>
+                  <span class="cr-touch-only">長押しでブレーキ</span>
+                </small>
               </span>
             </button>
           </div>
@@ -369,6 +379,20 @@ export class UIManager {
             <div class="cr-callout-sub" id="cr-callout-sub"></div>
           </div>
         </div>
+
+        <!-- ==================== VISIBILITY PAUSE OVERLAY ==================== -->
+        <section class="cr-pause-overlay is-hidden" id="cr-pause-overlay" role="dialog" aria-modal="true" aria-label="一時停止中">
+          <div class="cr-pause-card">
+            <h2 class="cr-pause-title">一時停止中</h2>
+            <p class="cr-pause-sub">
+              <span class="cr-pc-only">タップ または SPACEキーで再開</span>
+              <span class="cr-touch-only">画面をタップして再開</span>
+            </p>
+            <button type="button" class="cr-btn cr-btn--primary" id="cr-pause-resume-btn">
+              <span>再開する</span>
+            </button>
+          </div>
+        </section>
 
         <!-- ==================== RESULT SCREEN ==================== -->
         <section class="cr-result-screen is-hidden" id="cr-result-screen" aria-label="リザルト画面"></section>
@@ -398,7 +422,7 @@ export class UIManager {
             <footer class="cr-dex-footer">
               <div class="cr-dex-reset-area" id="cr-dex-reset-area"></div>
               <button type="button" class="cr-btn cr-btn--secondary cr-btn--sm" id="cr-dex-footer-close">
-                とじる (ESC)
+                とじる <span class="cr-pc-only">(ESC)</span>
               </button>
             </footer>
           </div>
@@ -436,6 +460,7 @@ export class UIManager {
     this.calloutMainEl = this.root.querySelector('#cr-callout-main')!;
     this.calloutSubEl = this.root.querySelector('#cr-callout-sub')!;
 
+    this.pauseOverlayEl = this.root.querySelector('#cr-pause-overlay')!;
     this.resultScreenEl = this.root.querySelector('#cr-result-screen')!;
     this.encyclopediaModalEl = this.root.querySelector('#cr-dex-modal')!;
     this.encyclopediaStatsEl = this.root.querySelector('#cr-dex-stats-bar')!;
@@ -447,51 +472,89 @@ export class UIManager {
     this.bindButtonEvents();
   }
 
+  public showPauseOverlay(visible: boolean): void {
+    this.pauseVisible = visible;
+    this.pauseOverlayEl.classList.toggle('is-hidden', !visible);
+    if (visible) {
+      this.releaseBrakePedal();
+    }
+  }
+
+  private runDebouncedUiButton(e: Event | undefined, fn: () => void): void {
+    e?.stopPropagation();
+    const now = performance.now();
+    if (now - this.lastUiButtonAtMs < 150) return;
+    this.lastUiButtonAtMs = now;
+    fn();
+  }
+
   private bindButtonEvents(): void {
+    // Pause overlay tap/click resume
+    this.pauseOverlayEl.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.soundSystem?.playCue('ui_click');
+        this.callbacks.onResumeFromPause?.();
+      });
+    });
+
     // Title CTA
     const startBtn = this.root.querySelector('#cr-btn-start')!;
-    startBtn.addEventListener('click', () => {
-      void this.soundSystem?.unlock();
-      this.soundSystem?.playCue('ui_click');
-      this.callbacks.onStartRun?.();
+    startBtn.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.soundSystem?.playCue('ui_click');
+        this.callbacks.onStartRun?.();
+      });
     });
 
     // Encyclopedia open buttons
     const titleDexBtn = this.root.querySelector('#cr-title-btn-dex')!;
-    titleDexBtn.addEventListener('click', () => {
-      void this.soundSystem?.unlock();
-      this.openEncyclopedia('all');
+    titleDexBtn.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.openEncyclopedia('all');
+      });
     });
 
     const hudDexBtn = this.root.querySelector('#cr-hud-btn-dex')!;
-    hudDexBtn.addEventListener('click', () => {
-      void this.soundSystem?.unlock();
-      this.releaseBrakePedal();
-      this.openEncyclopedia('all');
+    hudDexBtn.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.releaseBrakePedal();
+        this.openEncyclopedia('all');
+      });
     });
 
     // Encyclopedia close buttons & backdrop click
-    this.root.querySelector('#cr-dex-close-btn')!.addEventListener('click', () => {
-      this.closeEncyclopedia();
+    this.root.querySelector('#cr-dex-close-btn')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => this.closeEncyclopedia());
     });
-    this.root.querySelector('#cr-dex-footer-close')!.addEventListener('click', () => {
-      this.closeEncyclopedia();
+    this.root.querySelector('#cr-dex-footer-close')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => this.closeEncyclopedia());
     });
     this.encyclopediaModalEl.addEventListener('click', (e) => {
       if (e.target === this.encyclopediaModalEl) {
-        this.closeEncyclopedia();
+        this.runDebouncedUiButton(e, () => this.closeEncyclopedia());
       }
     });
 
     // Audio toggles
-    this.titleMuteBtn.addEventListener('click', () => this.toggleMute());
-    this.hudMuteBtn.addEventListener('click', () => this.toggleMute());
-    this.titleBgmBtn.addEventListener('click', () => this.toggleBgmMute());
+    this.titleMuteBtn.addEventListener('click', (e) =>
+      this.runDebouncedUiButton(e, () => this.toggleMute())
+    );
+    this.hudMuteBtn.addEventListener('click', (e) =>
+      this.runDebouncedUiButton(e, () => this.toggleMute())
+    );
+    this.titleBgmBtn.addEventListener('click', (e) =>
+      this.runDebouncedUiButton(e, () => this.toggleBgmMute())
+    );
 
     // Horn button
     const hornBtn = this.root.querySelector('#cr-hud-btn-horn')!;
     hornBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       void this.soundSystem?.unlock();
       this.callbacks.onHornTrigger?.();
     });
@@ -501,6 +564,7 @@ export class UIManager {
 
     this.hudBrakeBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
+      e.stopPropagation();
       void this.soundSystem?.unlock();
       this.brakePointerId = e.pointerId;
       try {
@@ -532,6 +596,18 @@ export class UIManager {
   private handleKeyDown(e: KeyboardEvent): void {
     if (e.repeat) return;
 
+    if (this.pauseVisible) {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        this.runDebouncedUiButton(e, () => {
+          void this.soundSystem?.unlock();
+          this.soundSystem?.playCue('ui_click');
+          this.callbacks.onResumeFromPause?.();
+        });
+      }
+      return;
+    }
+
     if (this.encyclopediaOpen) {
       if (e.code === 'Escape') {
         e.preventDefault();
@@ -546,21 +622,29 @@ export class UIManager {
         return;
       }
       e.preventDefault();
-      void this.soundSystem?.unlock();
-      this.soundSystem?.playCue('ui_click');
-      this.callbacks.onStartRun?.();
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.soundSystem?.playCue('ui_click');
+        this.callbacks.onStartRun?.();
+      });
       return;
     }
 
     if (this.phase === 'result' && (e.code === 'Space' || e.code === 'Enter')) {
+      if (performance.now() - this.resultOpenedAtMs < 400) {
+        e.preventDefault();
+        return;
+      }
       const activeTag = document.activeElement?.tagName;
       if (activeTag === 'BUTTON' && !document.activeElement?.classList.contains('cr-result-retry-btn')) {
         return;
       }
       e.preventDefault();
-      void this.soundSystem?.unlock();
-      this.soundSystem?.playCue('ui_click');
-      this.callbacks.onRetryRun?.();
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.soundSystem?.playCue('ui_click');
+        this.callbacks.onRetryRun?.();
+      });
     }
   }
 
@@ -821,12 +905,14 @@ export class UIManager {
   }
 
   public showResult(summary: ResultSummary): void {
+    this.resultOpenedAtMs = performance.now();
     this.refreshFromSave();
     this.setPhase('result');
 
     const ev = summary.event;
     const isMiracle = Boolean(ev.isTrueClear);
     const discoveredSet = this.saveManager.getDiscoveredSet();
+    const mesaProg = getSecretMesaProgress(discoveredSet);
     const numLabel = `#${String(ev.number).padStart(2, '0')}`;
 
     let distanceMetricHtml = '';
@@ -892,11 +978,15 @@ export class UIManager {
 
     const defaultRadarCaption =
       !isMiracle && ev.minMeters !== undefined && ev.maxMeters !== undefined
-        ? `今回: ${summary.stopDistanceM.toFixed(2)}m 地点 — 光っていない「？」の距離帯を狙って新たな転落を探そう！`
-        : '光っていない「？」の距離帯で止まると、まだ見ぬ転落イベントが発動！';
+        ? `今回: ${summary.stopDistanceM.toFixed(2)}m 地点 — 未発見「？」の距離帯を狙おう！`
+        : '未発見「？」の距離帯で止まると新たな転落イベントが発動！';
 
-    const mesaUnlockBannerHtml = summary.justUnlockedSecretMesa
-      ? `
+    const earlyNoBrakeForeshadow =
+      ev.id === 'E35' && summary.telemetry.brakePressCount === 0 && !mesaProg.unlocked;
+
+    let mesaStatusHtml = '';
+    if (summary.justUnlockedSecretMesa) {
+      mesaStatusHtml = `
         <div class="cr-mesa-unlock-banner" id="cr-mesa-unlock-banner">
           <div class="cr-mesa-unlock-icon">${getUiIconSvg('sparkIcon')}</div>
           <div class="cr-mesa-unlock-body">
@@ -904,8 +994,26 @@ export class UIManager {
             <p class="cr-mesa-unlock-sub">全距離帯で転落を経験した今なら、「止まる」という常識を捨てて全力疾走してみると…？</p>
           </div>
         </div>
-      `
-      : '';
+      `;
+    } else if (!mesaProg.unlocked) {
+      const progressNums = `エリア ${mesaProg.zonesCleared}/${mesaProg.totalZones}・発見 ${Math.min(
+        mesaProg.fallEventsCount,
+        mesaProg.requiredFallEvents
+      )}/${mesaProg.requiredFallEvents}`;
+      mesaStatusHtml = earlyNoBrakeForeshadow
+        ? `
+          <div class="cr-mesa-progress-pill cr-mesa-progress-pill--foreshadow" id="cr-mesa-progress-pill">
+            <span>谷底の着地場はまだ工事中…！各エリアの転落データを集めよう</span>
+            <strong class="cr-num">${progressNums}</strong>
+          </div>
+        `
+        : `
+          <div class="cr-mesa-progress-pill" id="cr-mesa-progress-pill">
+            <span>谷底極秘工事</span>
+            <strong class="cr-num">${progressNums}</strong>
+          </div>
+        `;
+    }
 
     this.resultScreenEl.innerHTML = `
       <div class="cr-result-card ${isMiracle ? 'is-miracle' : 'is-fall'}">
@@ -924,7 +1032,7 @@ export class UIManager {
           }
         </div>
 
-        <!-- Event Showcase Row -->
+        <!-- Event Showcase Row (concise 1-line punchline; full archive description stays in Encyclopedia!) -->
         <div class="cr-result-event-box">
           <div class="cr-result-icon-frame ${isMiracle ? 'is-miracle' : ''}">
             ${getEventIconSvg(ev.iconType)}
@@ -934,13 +1042,12 @@ export class UIManager {
             <div class="cr-result-ev-zone">${escapeHtml(formatZoneBadge(ev, true))}</div>
             <h2 class="cr-result-ev-title">${escapeHtml(ev.title)}</h2>
             <p class="cr-result-ev-subtitle">${escapeHtml(ev.subtitle)}</p>
-            <p class="cr-result-ev-desc">${escapeHtml(ev.description)}</p>
           </div>
         </div>
 
-        <!-- Distance Telemetry -->
+        <!-- Distance Telemetry & Secret Valley Construction Progress -->
         ${distanceMetricHtml}
-        ${mesaUnlockBannerHtml}
+        ${mesaStatusHtml}
 
         <!-- Highway Discovery Radar Strip (0m ─────── 100m) -->
         <div class="cr-radar-panel">
@@ -1002,28 +1109,39 @@ export class UIManager {
       };
       segBtn.addEventListener('mouseenter', showInfo);
       segBtn.addEventListener('focus', showInfo);
-      segBtn.addEventListener('click', () => {
+      segBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         this.soundSystem?.playCue('ui_click', 1.15, 0.5);
         showInfo();
       });
     });
 
-    // Wire Result CTAs
-    this.resultScreenEl.querySelector('#cr-res-btn-retry')!.addEventListener('click', () => {
-      void this.soundSystem?.unlock();
-      this.soundSystem?.playCue('ui_click');
-      this.callbacks.onRetryRun?.();
+    // Wire Result CTAs (400ms mis-tap guard on Retry + 150ms shared debounce + stopPropagation)
+    this.resultScreenEl.querySelector('#cr-res-btn-retry')!.addEventListener('click', (e) => {
+      if (performance.now() - this.resultOpenedAtMs < 400) {
+        e.stopPropagation();
+        return;
+      }
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.soundSystem?.playCue('ui_click');
+        this.callbacks.onRetryRun?.();
+      });
     });
 
-    this.resultScreenEl.querySelector('#cr-res-btn-dex')!.addEventListener('click', () => {
-      void this.soundSystem?.unlock();
-      this.openEncyclopedia('all');
+    this.resultScreenEl.querySelector('#cr-res-btn-dex')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.openEncyclopedia('all');
+      });
     });
 
-    this.resultScreenEl.querySelector('#cr-res-btn-title')!.addEventListener('click', () => {
-      void this.soundSystem?.unlock();
-      this.soundSystem?.playCue('ui_back');
-      this.callbacks.onReturnToTitle?.();
+    this.resultScreenEl.querySelector('#cr-res-btn-title')!.addEventListener('click', (e) => {
+      this.runDebouncedUiButton(e, () => {
+        void this.soundSystem?.unlock();
+        this.soundSystem?.playCue('ui_back');
+        this.callbacks.onReturnToTitle?.();
+      });
     });
   }
 
@@ -1058,12 +1176,13 @@ export class UIManager {
 
   private renderEncyclopediaContent(save: SaveData): void {
     const discoveredSet = new Set(save.discoveredIds);
+    const mesaProg = getSecretMesaProgress(discoveredSet);
     const foundCount = discoveredSet.size;
     const pct = Math.round((foundCount / TOTAL_EVENTS_COUNT) * 100);
     const bestText =
       save.bestStopDistanceM !== null ? `${save.bestStopDistanceM.toFixed(2)}m` : '--.--m';
 
-    // Stats + Completion Meter
+    // Stats + Completion Meter + Non-Spoiler Valley Construction Progress
     this.encyclopediaStatsEl.innerHTML = `
       <div class="cr-dex-progress-block">
         <div class="cr-dex-progress-labels">
@@ -1084,8 +1203,14 @@ export class UIManager {
           <strong class="cr-num">${bestText}</strong>
         </div>
         <div class="cr-dex-kpi">
-          <span>${save.trueClearCount > 0 ? '生還回数' : '？？？'}</span>
-          <strong class="cr-num">${save.trueClearCount > 0 ? `${save.trueClearCount}回` : '---'}</strong>
+          <span>${save.trueClearCount > 0 ? '生還回数' : mesaProg.unlocked ? '極秘工事' : '谷底工事'}</span>
+          <strong class="cr-num">${
+            save.trueClearCount > 0
+              ? `${save.trueClearCount}回`
+              : mesaProg.unlocked
+                ? '完了！'
+                : `${mesaProg.zonesCleared}/4・${Math.min(mesaProg.fallEventsCount, mesaProg.requiredFallEvents)}/${mesaProg.requiredFallEvents}`
+          }</strong>
         </div>
       </div>
     `;
